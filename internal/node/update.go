@@ -40,6 +40,9 @@ type updater struct {
 
 type updateView struct {
 	Version string             `json:"version"`
+	// Started is when this process started: the panel sees from a new value that the
+	// node restarted, even when the restart was too quick for a poll to catch.
+	Started time.Time          `json:"started"`
 	Image   string             `json:"image,omitempty"`
 	State   string             `json:"state"`
 	Message string             `json:"message,omitempty"`
@@ -52,7 +55,7 @@ func (s *Node) updateView() updateView {
 	u := &s.upd
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	v := updateView{Version: s.version, State: u.state, Message: u.message, Latest: u.latest, Checked: u.checked, Last: u.last}
+	v := updateView{Version: s.version, Started: s.started, State: u.state, Message: u.message, Latest: u.latest, Checked: u.checked, Last: u.last}
 	if self, err := s.dc.Inspect(context.Background(), s.selfID); err == nil {
 		v.Image = self.Config.Image
 	}

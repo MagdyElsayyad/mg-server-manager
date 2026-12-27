@@ -84,7 +84,10 @@ export function servers(root, app) {
     // everything after it come from the new version.
     const prevAuthLost = s.local ? setAuthLost(() => location.reload()) : null;
     try {
-      try { upd[s.id] = await api.post(updPath(s), { action: "apply" }); }
+      // The process that takes the update: an answer from another one means the node
+      // restarted, even if the restart fell between two polls. Older nodes leave it out.
+      let before = upd[s.id]?.started;
+      try { upd[s.id] = await api.post(updPath(s), { action: "apply" }); before = upd[s.id].started; }
       catch (e) { if (e.status !== 409) throw e; }
       let sawRestart = false, idleSince = 0;
       for (let i = 0; alive && i < 240; i++) {
@@ -98,6 +101,7 @@ export function servers(root, app) {
           continue;
         }
         upd[s.id] = v;
+        if (v.started !== before) sawRestart = true;
         if (v.state === "checking") tracking[s.id] = "Downloading the newest image…";
         else if (v.state === "restarting") { sawRestart = true; tracking[s.id] = "Restarting…"; }
         else if (v.state === "up-to-date" && !sawRestart) { toast(`${s.name} already runs the newest image`); return true; }
