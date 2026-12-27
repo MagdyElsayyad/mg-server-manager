@@ -61,6 +61,7 @@ const P = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   key: "M15 7a4 4 0 11-3.9 4.9L3 20v-3h3v-3h3l2.1-2.1A4 4 0 0115 7z",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  docs: "M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2zM12 3h6a2 2 0 012 2v14a2 2 0 01-2 2h-6",
 };
 
 export function icon(name) {

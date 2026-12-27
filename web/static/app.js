@@ -1,5 +1,5 @@
 import { h, icon } from "./dom.js";
-import { api, setAuthLost, field, current, href } from "./lib.js";
+import { api, setAuthLost, field, current, href, DOCS_URL } from "./lib.js";
 import * as pages from "./pages.js";
 import { servers } from "./servers.js";
 import { dashboard } from "./dashboard.js";
@@ -83,6 +83,8 @@ function shell() {
       h("div", {}, h("div", { class: "brand-name" }, "MG Server Gate"), hostEl)),
       h("div", { class: "nav-label" }, "Server"), switcher, nodeNav,
       h("div", { class: "nav-label" }, "Gate"), globalNav,
+      h("nav", { class: "nav", "aria-label": "Help" },
+        h("a", { href: DOCS_URL, target: "_blank", rel: "noopener noreferrer" }, icon("docs"), "Docs")),
       h("div", { class: "side-foot" }, h("div", {}, `Signed in as ${session.user}`), logout, h("div", {}, session.version))),
     h("div", { class: "main-col" }, offlineBox, main)));
   startServerPoll();
@@ -147,6 +149,8 @@ function parse() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   if (!parts.length) return { global: "dashboard" };
   if (parts.length === 1 && GLOBAL_ROUTES[parts[0]]) return { global: parts[0] };
+  // One app on its own page: #/apps/<app-id>.
+  if (parts.length === 2 && parts[0] === "apps" && /^[a-z0-9]{4,32}$/.test(parts[1])) return { global: "apps", arg: parts[1] };
   if (parts.length === 1 && NODE_ROUTES[parts[0]]) return { sid: "local", page: parts[0] }; // old links
   if (parts.length >= 2 && /^[a-zA-Z0-9_-]{1,32}$/.test(parts[0])) return { sid: parts[0], page: NODE_ROUTES[parts[1]] ? parts[1] : "overview" };
   return { sid: "local", page: "overview" };
@@ -169,7 +173,7 @@ function route() {
   main.replaceChildren();
   main.scrollTop = 0;
   const fn = r.global ? GLOBAL_ROUTES[r.global][1] : NODE_ROUTES[r.page][1];
-  cleanup = fn(main, app) || null;
+  cleanup = fn(main, app, r.arg) || null;
   if (!r.global) {
     renderSwitcher();
     api.get(`/api/s/${encodeURIComponent(current.id)}/overview`).then(o => { app.setHost(o.host.hostname); app.setAlertCount(o.alerts.length); }).catch(() => {});

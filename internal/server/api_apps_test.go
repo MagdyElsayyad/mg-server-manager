@@ -16,7 +16,7 @@ func TestAppEnvSecrets(t *testing.T) {
 		{Name: "PUBLIC", Value: "1"},
 		{Name: "TOKEN", Value: "s3cret", Secret: true},
 		{Name: "OLD", Value: "gone", Secret: true},
-	}, Targets: []store.AppTarget{{Server: fleet.LocalID, Env: []store.AppEnv{
+	}, Targets: []store.AppTarget{{ID: "t1", Server: fleet.LocalID, Dir: "/opt/apps/a", Env: []store.AppEnv{
 		{Name: "TOKEN", Value: "local-s3cret", Secret: true},
 		{Name: "ONLY_HERE", Value: "x"},
 	}}}}
@@ -44,14 +44,8 @@ func TestAppEnvSecrets(t *testing.T) {
 		{Name: "OLD", Value: "", Secret: false},  // no longer secret: not revealed, cleared
 		{Name: "NEW", Value: "fresh", Secret: true},
 	}}
-	in.EnvFile = "A=app\n"
-	in.Targets = append(in.Targets, targetInput{Server: fleet.LocalID, EnvFile: "A=local\n",
-		Env: []envInput{{Name: "TOKEN", Secret: true}, {Name: "EXTRA", Value: "y"}}})
 	if err := in.apply(a); err != nil {
 		t.Fatal(err)
-	}
-	if got := deploy.EnvFileFor(a, fleet.LocalID); got != "A=local\n" {
-		t.Errorf("the server's own .env is not used: %q", got)
 	}
 	want := map[string]string{"PUBLIC": "2", "TOKEN": "s3cret", "OLD": "", "NEW": "fresh"}
 	if len(a.Env) != len(want) {
@@ -62,10 +56,25 @@ func TestAppEnvSecrets(t *testing.T) {
 			t.Errorf("%s = %q, want %q", e.Name, e.Value, want[e.Name])
 		}
 	}
-	// The server keeps its own secret, not the app's, and ONLY_HERE was removed.
-	got := deploy.EnvFor(a, fleet.LocalID)
-	if s := fmtEnv(got); s != "PUBLIC=2 TOKEN=local-s3cret OLD= NEW=fresh EXTRA=y" {
-		t.Errorf("deploy env on the server: %s", s)
+	if len(a.Targets) != 1 {
+		t.Fatal("changing the app changed its targets")
+	}
+
+	ti := targetInput{Server: fleet.LocalID, Dir: "/opt/apps/a", EnvFile: "A=local\r\n",
+		Env: []envInput{{Name: "TOKEN", Secret: true}, {Name: "EXTRA", Value: "y"}}}
+	if err := ti.check(&store.State{Apps: []store.App{*a}}, "", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ti.apply(a, &a.Targets[0]); err != nil {
+		t.Fatal(err)
+	}
+	tg := &a.Targets[0]
+	if tg.EnvFile != "A=local\n" || tg.Command != deploy.DefaultCommand || tg.TimeoutMin != deploy.DefaultTimeout {
+		t.Errorf("target defaults: %+v", tg)
+	}
+	// The target keeps its own secret, not the app's, and ONLY_HERE was removed.
+	if s := fmtEnv(deploy.EnvFor(a, tg)); s != "PUBLIC=2 TOKEN=local-s3cret OLD= NEW=fresh EXTRA=y" {
+		t.Errorf("deploy env of the target: %s", s)
 	}
 }
 
@@ -77,12 +86,41 @@ func fmtEnv(l []deploy.EnvVar) string {
 	return strings.Join(p, " ")
 }
 
+// TestTargetFolders: a server may hold an app in several folders, but one folder of
+// one server holds one checkout, of whichever app.
+func TestTargetFolders(t *testing.T) {
+	snap := &store.State{
+		Servers: []store.Agent{{ID: "web2", Name: "web2"}},
+		Apps: []store.App{
+			{ID: "shop", Name: "shop", Targets: []store.AppTarget{{ID: "s1", Server: fleet.LocalID, Dir: "/opt/apps/shop"}}},
+			{ID: "blog", Name: "blog", Targets: []store.AppTarget{{ID: "b1", Server: fleet.LocalID, Dir: "/opt/apps/blog"}}},
+		},
+	}
+	cases := []struct {
+		name, app, self, server, dir, err string
+	}{
+		{"same server, another folder", "shop", "", fleet.LocalID, "/opt/apps/shop-staging", ""},
+		{"same folder, another server", "shop", "", "web2", "/opt/apps/shop", ""},
+		{"same server and folder twice", "shop", "", fleet.LocalID, "/opt/apps/shop", "already deployed to /opt/apps/shop"},
+		{"another app's folder", "shop", "", fleet.LocalID, "/opt/apps/blog", "the app blog already lives"},
+		{"a target keeps its own folder", "shop", "s1", fleet.LocalID, "/opt/apps/shop", ""},
+		{"unknown server", "shop", "", "nope", "/opt/apps/x", "choose a server"},
+		{"system folder", "shop", "", fleet.LocalID, "/etc/x", "system folder"},
+	}
+	for _, c := range cases {
+		in := targetInput{Server: c.server, Dir: c.dir}
+		err := in.check(snap, c.app, c.self)
+		if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.err)
+		}
+	}
+}
+
 func TestAppCopy(t *testing.T) {
 	src := &store.App{ID: "src", Repo: "https://github.com/o/r.git", Auth: "token", Token: "tok", KeyPriv: "priv",
-		Env: []store.AppEnv{{Name: "KEY", Value: "s3cret", Secret: true}},
-		Targets: []store.AppTarget{{Server: fleet.LocalID, Deployed: "abc", Env: []store.AppEnv{{Name: "HERE", Value: "x", Secret: true}}}}}
+		Env:     []store.AppEnv{{Name: "KEY", Value: "s3cret", Secret: true}},
+		Targets: []store.AppTarget{{ID: "t1", Server: fleet.LocalID, Dir: "/opt/apps/a", Deployed: "abc"}}}
 	in := appInput{Name: "copy", Repo: src.Repo, Auth: "token", Env: []envInput{{Name: "KEY", Secret: true}}}
-	in.Targets = append(in.Targets, targetInput{Server: fleet.LocalID, Env: []envInput{{Name: "HERE", Secret: true}}})
 	a := &store.App{}
 	seedCopy(a, src, in.Repo)
 	if err := in.apply(a); err != nil {
@@ -91,8 +129,9 @@ func TestAppCopy(t *testing.T) {
 	if a.Token != "tok" || a.Env[0].Value != "s3cret" || a.KeyPriv != "priv" {
 		t.Errorf("secrets not copied: %+v", a)
 	}
-	if tg := a.Targets[0]; tg.Deployed != "" || tg.Env[0].Value != "x" {
-		t.Errorf("target: %+v", tg)
+	// Copied into the same folders, the copy would overwrite the original.
+	if len(a.Targets) != 0 {
+		t.Errorf("targets copied: %+v", a.Targets)
 	}
 	// Another host: neither the token nor the key goes there.
 	b := &store.App{}

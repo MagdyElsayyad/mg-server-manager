@@ -303,6 +303,7 @@ func (s *Server) postRestore(w http.ResponseWriter, r *http.Request, u store.Use
 	if err := s.st.Update(func(st *store.State) error {
 		oldServers, oldTLS = st.Servers, st.CoreTLS
 		st.Alerts, st.AllowedIPs, st.Servers, st.Apps = c.Alerts, c.AllowedIPs, c.Servers, c.Apps
+		st.Normalize() // a backup from before targets had their own folders
 		if c.CoreTLS != nil {
 			st.CoreTLS = c.CoreTLS
 		}

@@ -3,6 +3,7 @@
 package store
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,11 +114,14 @@ type App struct {
 	// KnownHosts pins the git server's SSH host keys (known_hosts lines), learned on
 	// first contact unless the host is a well-known one.
 	KnownHosts string   `json:"knownHosts,omitempty"`
-	Dir        string   `json:"dir"`     // checkout on each server's host, the same path in the runner
-	Command    string   `json:"command"` // run in Dir after every checkout
-	EnvFile    string   `json:"envFile,omitempty"`
-	Env        []AppEnv `json:"env,omitempty"` // exported to Command
-	TimeoutMin int      `json:"timeoutMin"`
+	Env        []AppEnv `json:"env,omitempty"` // shared by every target, under each target's own
+
+	// Before targets had their own folder and command, the app had one of each. Read
+	// from old state files only: Normalize moves them into the targets and clears them.
+	LegacyDir     string `json:"dir,omitempty"`
+	LegacyCommand string `json:"command,omitempty"`
+	LegacyEnvFile string `json:"envFile,omitempty"`
+	LegacyTimeout int    `json:"timeoutMin,omitempty"`
 
 	WebhookSecret string    `json:"webhookSecret"`
 	Poll          bool      `json:"poll"`
@@ -140,15 +144,20 @@ type AppEnv struct {
 	Secret bool   `json:"secret,omitempty"`
 }
 
-// AppTarget is one server an app runs on.
+// AppTarget is one place an app runs: a folder on a server. A server may hold the
+// same app more than once, in different folders.
 type AppTarget struct {
-	Server   string     `json:"server"`             // "local" or an agent's ID
-	Auto     bool       `json:"auto"`               // deploy on every push to the branch
-	Env      []AppEnv   `json:"env,omitempty"`      // this server's own: added to App.Env, replacing a variable of the same name
-	EnvFile  string     `json:"envFile,omitempty"`  // this server's own .env: replaces App.EnvFile here when set
-	Deployed string     `json:"deployed,omitempty"` // commit of the last successful deploy
-	At       time.Time  `json:"at,omitzero"`
-	Last     *AppRunRef `json:"last,omitempty"`
+	ID         string     `json:"id"`
+	Server     string     `json:"server"`             // "local" or an agent's ID
+	Dir        string     `json:"dir"`                // checkout on the server's host, the same path in the runner
+	Command    string     `json:"command"`            // run in Dir after every checkout
+	EnvFile    string     `json:"envFile,omitempty"`  // written as .env in Dir before every deploy
+	Env        []AppEnv   `json:"env,omitempty"`      // added to App.Env, replacing a variable of the same name
+	TimeoutMin int        `json:"timeoutMin"`         // the deploy is stopped after this long
+	Auto       bool       `json:"auto"`               // deploy on every push to the branch
+	Deployed   string     `json:"deployed,omitempty"` // commit of the last successful deploy
+	At         time.Time  `json:"at,omitzero"`
+	Last       *AppRunRef `json:"last,omitempty"`
 }
 
 // AppRunRef is what the core remembers of the latest deploy on one server.
@@ -171,13 +180,95 @@ func (s *State) App(id string) *App {
 	return nil
 }
 
-func (a *App) Target(server string) *AppTarget {
+// Target returns the app's target with this ID.
+func (a *App) Target(id string) *AppTarget {
 	for i := range a.Targets {
-		if a.Targets[i].Server == server {
+		if a.Targets[i].ID == id {
 			return &a.Targets[i]
 		}
 	}
 	return nil
+}
+
+// NewTargetID returns an ID no target of any app has.
+func (s *State) NewTargetID() string {
+	for {
+		id := randomID()
+		if !s.targetIDTaken(id) {
+			return id
+		}
+	}
+}
+
+func (s *State) targetIDTaken(id string) bool {
+	for i := range s.Apps {
+		if s.Apps[i].Target(id) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func randomID() string {
+	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
+	b := make([]byte, 10)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = letters[int(b[i])%len(letters)]
+	}
+	return string(b)
+}
+
+// Defaults for a target written before targets had their own command and time limit.
+const (
+	defaultCommand = "docker compose up -d --build --remove-orphans"
+	defaultTimeout = 20
+)
+
+// Normalize brings apps saved by older versions up to date: every target gets an ID
+// and the folder, command, .env and time limit the app used to hold for all of them.
+// It reports whether anything changed.
+func (s *State) Normalize() bool {
+	changed := false
+	seen := map[string]bool{}
+	for i := range s.Apps {
+		a := &s.Apps[i]
+		legacy := a.LegacyDir != "" || a.LegacyCommand != "" || a.LegacyEnvFile != "" || a.LegacyTimeout != 0
+		for j := range a.Targets {
+			t := &a.Targets[j]
+			if t.ID == "" || seen[t.ID] {
+				t.ID = ""
+				for t.ID == "" || seen[t.ID] {
+					t.ID = randomID()
+				}
+				changed = true
+			}
+			seen[t.ID] = true
+			if t.Dir == "" && a.LegacyDir != "" {
+				t.Dir, changed = a.LegacyDir, true
+			}
+			if t.Command == "" {
+				t.Command, changed = a.LegacyCommand, true
+				if t.Command == "" {
+					t.Command = defaultCommand
+				}
+			}
+			if t.EnvFile == "" && a.LegacyEnvFile != "" {
+				t.EnvFile, changed = a.LegacyEnvFile, true
+			}
+			if t.TimeoutMin == 0 {
+				t.TimeoutMin, changed = a.LegacyTimeout, true
+				if t.TimeoutMin == 0 {
+					t.TimeoutMin = defaultTimeout
+				}
+			}
+		}
+		if legacy {
+			a.LegacyDir, a.LegacyCommand, a.LegacyEnvFile, a.LegacyTimeout = "", "", "", 0
+			changed = true
+		}
+	}
+	return changed
 }
 
 // KeyPair is a PEM certificate and its PEM private key.
@@ -247,6 +338,11 @@ func Open(path string) (*Store, error) {
 	}
 	if err := json.Unmarshal(b, &s.st); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if s.st.Normalize() {
+		if err := s.save(&s.st); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }

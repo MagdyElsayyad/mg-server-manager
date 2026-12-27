@@ -59,12 +59,26 @@ func (s *Node) getDeploys(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusBadRequest, "give ?app=<id>")
 		return
 	}
-	list, err := s.runs.List(r.Context(), app)
+	target, ok := targetParam(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.runs.List(r.Context(), app, target, r.URL.Query().Get("legacy") == "0")
 	if err != nil {
 		httpx.WriteFail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, list)
+}
+
+// targetParam reads the optional ?target=<id>: one folder of the app on this server.
+func targetParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	t := r.URL.Query().Get("target")
+	if t != "" && !appIDRe.MatchString(t) {
+		httpx.WriteErr(w, http.StatusBadRequest, "invalid target id")
+		return "", false
+	}
+	return t, true
 }
 
 func (s *Node) deployErr(w http.ResponseWriter, err error) {
@@ -106,14 +120,19 @@ func (s *Node) postDeployCancel(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// deleteDeploys forgets an app's runs on this server. Its files stay on the host.
+// deleteDeploys forgets an app's runs on this server (one target's with ?target=).
+// Its files stay on the host.
 func (s *Node) deleteDeploys(w http.ResponseWriter, r *http.Request) {
 	app := r.URL.Query().Get("app")
 	if !appIDRe.MatchString(app) {
 		httpx.WriteErr(w, http.StatusBadRequest, "give ?app=<id>")
 		return
 	}
-	if err := s.runs.Remove(r.Context(), app); err != nil {
+	target, ok := targetParam(w, r)
+	if !ok {
+		return
+	}
+	if err := s.runs.Remove(r.Context(), app, target); err != nil {
 		httpx.WriteFail(w, err)
 		return
 	}

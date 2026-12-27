@@ -96,11 +96,19 @@ export const stripAnsi = s => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
 
 // ---- feedback ------------------------------------------------------------------
 
+export const DOCS_URL = "https://mg-sm-docs.vercel.app/";
+
+// A button that opens the docs in a new tab.
+export function docsLink(label = "Read the docs", cls = "btn") {
+  return h("a", { class: cls + " docs-link", href: DOCS_URL, target: "_blank", rel: "noopener noreferrer" }, icon("docs"), label);
+}
+
 const toastBox = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
 document.body.append(toastBox);
 
 export function toast(msg, kind = "ok") {
-  const t = h("div", { class: "toast" + (kind === "error" ? " error" : "") }, h("div", {}, msg));
+  const t = h("div", { class: "toast" + (kind === "error" ? " error" : "") },
+    h("div", { class: "toast-body" }, h("div", {}, msg), docsLink("Read the docs", "btn sm ghost")));
   toastBox.append(t);
   setTimeout(() => t.remove(), kind === "error" ? 9000 : 4000);
 }
@@ -121,7 +129,7 @@ export function confirmDialog({ title, body, confirm = "Confirm", danger = false
     const cancel = h("button", { type: "button" }, "Cancel");
     const dlg = h("dialog", { class: "modal" },
       h("div", { class: "panel" }, h("h2", {}, title), body ? h("p", {}, body) : null,
-        h("div", { class: "form-actions" }, cancel, ok)));
+        h("div", { class: "form-actions" }, docsLink("Read the docs", "btn ghost"), h("span", { class: "spacer" }), cancel, ok)));
     const done = v => { dlg.close(); dlg.remove(); resolve(v); };
     ok.onclick = () => done(true);
     cancel.onclick = () => done(false);

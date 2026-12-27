@@ -280,9 +280,24 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <a class="sub" href="#agent-manage">Update, move, remove</a>
     <a href="#wrong-nginx">Agent drives the wrong nginx</a>
 
+    <p class="grp">Using the panel</p>
+    <a href="#panel">Find your way around</a>
+    <a href="#dashboard">Dashboard</a>
+    <a href="#servers-page">Servers</a>
+    <a href="#server-pages">Pages of one server</a>
+    <a class="sub" href="#page-overview">Overview</a>
+    <a class="sub" href="#page-containers">Containers</a>
+    <a class="sub" href="#page-storage">Storage &amp; clean-up</a>
+    <a class="sub" href="#page-domains">Domains</a>
+    <a class="sub" href="#page-nginx">Nginx</a>
+    <a class="sub" href="#page-alerts">Alerts</a>
+    <a href="#panel-settings">Settings page</a>
+
     <p class="grp">Apps</p>
     <a href="#deploy">Deploy apps from git</a>
     <a class="sub" href="#add-app">Add an app</a>
+    <a class="sub" href="#app-page">The app's page</a>
+    <a class="sub" href="#add-target">Add a server to the app</a>
     <a class="sub" href="#deploy-push">Deploy on push</a>
     <a class="sub" href="#deploy-runs">How a deploy runs</a>
 
@@ -350,7 +365,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div>
       <h2>Control containers</h2>
-      <p>Start, stop, restart, remove, live logs and details, plus Docker disk clean-up.</p>
+      <p>Start, stop, restart, remove, live logs and details. See where the disk goes and clean up what nothing uses.</p>
     </div>
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
@@ -370,7 +385,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H12a4 4 0 0 1 4 4v-.5"/></svg></div>
       <h2>Deploy apps from git</h2>
-      <p>Pick a repository and its servers. The gate checks it out and runs your deploy command, by hand or on every push.</p>
+      <p>One repository on many servers, each in its own folder with its own command, <code>.env</code> and variables. Deploy by hand or on every push, with history and rollback.</p>
     </div>
   </div>
 </header>
@@ -708,28 +723,150 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <div class="note warn"><div class="h"><svg><use href="#i-warn"/></svg>Don't mount the gate's folders into the app's nginx</div><p>Once it's off 80/443, it can't serve your domains or get certificates.</p></div>
 </section>
 
+<!-- ================= THE PANEL ================= -->
+<div class="part"><div class="part-label">Using the panel</div></div>
+
+<section class="doc" id="panel">
+  <h2>Find your way around<a class="anchor" href="#panel">#</a></h2>
+  <p>The side menu has two groups. The first is about <b>one server</b>: pick it in the server menu at the top, and <span class="ui">Overview</span>, <span class="ui">Containers</span>, <span class="ui">Storage</span>, <span class="ui">Domains</span>, <span class="ui">Nginx</span> and <span class="ui">Alerts</span> show that server, whether it is the core's own or an agent. The second is about <b>the whole gate</b>: <span class="ui">Dashboard</span>, <span class="ui">Servers</span>, <span class="ui">Apps</span> and <span class="ui">Settings</span>.</p>
+  <ul>
+    <li>Each page has its own address (<code>#/&lt;server&gt;/domains</code>, <code>#/apps/&lt;app id&gt;</code>), so you can bookmark it or open it in another tab.</li>
+    <li>The number next to <span class="ui">Alerts</span> counts the selected server's active alerts. A banner says when a server stops answering.</li>
+    <li><span class="ui">Docs</span> opens this page. <span class="ui">Sign out</span> ends the session; sessions also end after 12 hours or when the gate restarts.</li>
+  </ul>
+</section>
+
+<section class="doc" id="dashboard">
+  <h2>Dashboard<a class="anchor" href="#dashboard">#</a></h2>
+  <p>Every server's resources side by side.</p>
+  <div class="cards">
+    <div class="card"><h3>Totals</h3><p>CPU, memory, disk and network added up over the online servers, running containers, unhealthy ones and active alerts. Active alerts and servers that stopped reporting are listed on top, each linking to its page.</p></div>
+    <div class="card"><h3>Right now</h3><p>One row per server with its current numbers. Select a column heading to sort by it.</p></div>
+    <div class="card"><h3>Peak usage</h3><p>The highest CPU, memory and network moment of each server in the last hour, 6 hours, 24 hours or 7 days, with what caused it: the busiest processes for CPU and memory, the busiest containers for network (Linux keeps no per-process traffic counters). <span class="ui">Clear peaks</span> starts them over.</p></div>
+    <div class="card"><h3>Compare over time</h3><p>Charts of the servers you tick, over 1 hour to 7 days. Each server keeps its colour, and your choice is remembered in this browser.</p></div>
+  </div>
+</section>
+
+<section class="doc" id="servers-page">
+  <h2>Servers<a class="anchor" href="#servers-page">#</a></h2>
+  <p>The core and every agent, with state, CPU, memory, disk, containers and version. A version that differs from the core's is flagged.</p>
+  <ul>
+    <li><span class="ui">Add server</span> asks for a name, the address the core connects to and the agent port, then shows the token and the install command (see <a href="#agent-install">Install an agent</a>).</li>
+    <li>On an agent's row: <span class="ui">Open</span> its pages, <span class="ui">Update</span>, <span class="ui">Install command</span> (the token and command again), <span class="ui">Edit</span> the name, address or port, <span class="ui">New token</span> (the old one stops working at once), and <span class="ui">Remove</span>.</li>
+    <li><span class="ui">Check for updates</span> and <span class="ui">Update all</span>: see <a href="#update-panel">Update from the panel</a>.</li>
+  </ul>
+</section>
+
+<section class="doc" id="server-pages">
+  <h2>Pages of one server<a class="anchor" href="#server-pages">#</a></h2>
+
+  <h3 id="page-overview">Overview<a class="anchor" href="#page-overview">#</a></h3>
+  <p>CPU (with cores and load), memory and swap, disk, network, containers, domains (live, with HTTPS, needing certificate attention), uptime and kernel, and how much memory the gate or agent itself uses. Below, charts of CPU, memory, network and disk I/O over 1 hour, 6 hours, 24 hours or 7 days. Disk usage needs the host's root mounted at <code>/host/root</code>, which <code>setup</code> does.</p>
+
+  <h3 id="page-containers">Containers<a class="anchor" href="#page-containers">#</a></h3>
+  <p>Every container, grouped by compose project, with state and health, CPU, memory, ports and the domains that point at it. Filter by name or image, or show only running or stopped ones.</p>
+  <ul>
+    <li><span class="ui">Start</span>, <span class="ui">Stop</span>, <span class="ui">Restart</span>. Stopping or restarting a container that serves domains asks first and names them.</li>
+    <li><span class="ui">Logs</span>: the last 200, 1000 or 5000 lines, followed live, with or without timestamps.</li>
+    <li><span class="ui">Details</span>: created and started times, restart policy and count, health, networks and IPs, exposed ports, mounts, and its CPU and memory over 1 or 24 hours.</li>
+    <li><span class="ui">Remove</span> on a stopped container deletes it and keeps its volumes and image. The gate, its agent and its nginx can't be stopped or removed from here.</li>
+  </ul>
+
+  <h3 id="page-storage">Storage<a class="anchor" href="#page-storage">#</a></h3>
+  <p>Where the server's disk goes: totals, the biggest items (images, volumes, logs, container layers, build cache), each container's own data (layer, log and volumes, plus its image), and every volume and image by size. <span class="ui">Scan folders</span> sizes the host's folders two levels deep; it reads the whole disk, so it can take a minute, and stops after 2 minutes.</p>
+  <p><span class="ui">Clean up server</span> removes only what no container uses, stopped ones included:</p>
+  <ul>
+    <li><b>Unused images</b> and <b>build cache</b>, with how much each frees.</li>
+    <li><b>Unused volumes</b>, picked one by one. Unnamed volumes are ticked for you; named ones only when you tick them, since a project taken down with <code>docker compose down</code> still needs its volumes. Deleted volumes can't be recovered.</li>
+  </ul>
+  <p>An agent on an older version can't show this page yet: update it from <span class="ui">Servers</span> first.</p>
+
+  <h3 id="page-domains">Domains<a class="anchor" href="#page-domains">#</a></h3>
+  <p><span class="ui">Add domain</span>: one or more names (the first is the main one) and where they go: a <b>container</b> and its port, a <b>host port</b>, or an <b>address</b> (see <a href="#targets">Domain targets</a>). The form warns when another nginx config already serves one of the names. Options:</p>
+  <div class="cards">
+    <div class="card"><h3>HTTPS</h3><p>A free Let's Encrypt certificate, issued once DNS points here and renewed before it expires. <i>Send HTTP visitors to HTTPS</i> redirects. <i>The app itself serves HTTPS</i> is for the rare app that only speaks HTTPS inside the server.</p></div>
+    <div class="card"><h3>Traffic</h3><p><i>Allow WebSockets</i> (on by default), an <i>upload size limit</i> in MB (0 keeps nginx's default), and <i>Only allow these IPs</i>.</p></div>
+    <div class="card"><h3>Extra nginx directives</h3><p>Added inside the domain's <code>location</code> block, such as <code>proxy_read_timeout 300s;</code>. nginx checks them before anything goes live.</p></div>
+    <div class="card"><h3>Enabled</h3><p>Turn off to stop serving the domain without deleting it.</p></div>
+  </div>
+  <p>Each row shows where it goes and its certificate: days left, issuing, renewal failed, or failed with the reason. <span class="ui">Check DNS</span> tests that every name reaches this server, <span class="ui">Get certificate</span> / <span class="ui">Renew</span> asks Let's Encrypt now, and <span class="ui">Delete</span> stops serving the names and deletes the certificate, leaving the container alone. A banner says when certificates come from Let's Encrypt staging.</p>
+
+  <h3 id="page-nginx">Nginx<a class="anchor" href="#page-nginx">#</a></h3>
+  <p>Which nginx container the gate drives, its version, image, start time, the gate's vhost folder, the address nginx reaches the gate at, and whether the gate's vhosts are loaded. When they aren't, the page shows the steps for this server, filled in with its own folders and container names (see <a href="#existing-nginx">Use an nginx you already run</a>).</p>
+  <ul>
+    <li><span class="ui">Test config</span> runs <code>nginx -t</code> and shows the output.</li>
+    <li><span class="ui">Re-apply and reload</span> writes every gate vhost again and reloads nginx.</li>
+    <li><span class="ui">Load full config</span> shows <code>nginx -T</code>, every file nginx uses, with a line filter that keeps each file's name.</li>
+    <li><span class="ui">Open nginx logs</span>: access and error logs, followed live.</li>
+  </ul>
+
+  <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>
+  <p>What is firing now, and recent events (fired and resolved), kept until the gate restarts. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
+  <div class="cards">
+    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
+    <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint) and email over SMTP, to one or more addresses. <span class="ui">Send test alert</span> tries both. Failed and automatic app deploys go the same way.</p></div>
+  </div>
+</section>
+
+<section class="doc" id="panel-settings">
+  <h2>Settings page<a class="anchor" href="#panel-settings">#</a></h2>
+  <ul>
+    <li><b>Password:</b> always from <code>GATE_ADMIN_PASSWORD</code> in <code>.env</code> (see <a href="#locked-out">Locked out?</a>).</li>
+    <li><b>Who can open the gate:</b> the IP allowlist, with your current IP and <span class="ui">Add my IP</span>. Addresses from <code>GATE_ALLOWED_IPS</code> are always allowed and shown. Leave it empty to allow everyone (sign-in is still required).</li>
+    <li><b>Cloudflare:</b> trust Cloudflare's addresses when the gate's own domain is proxied (see <a href="#cloudflare">Domains behind Cloudflare</a>).</li>
+    <li><b>Backup and restore:</b> see <a href="#backup">Backup and restore</a>.</li>
+  </ul>
+</section>
+
 <!-- ================= APPS ================= -->
 <div class="part"><div class="part-label">Apps</div></div>
 
 <section class="doc" id="deploy">
   <h2>Deploy apps from git<a class="anchor" href="#deploy">#</a></h2>
-  <p>The <span class="ui">Apps</span> page deploys git repositories to your servers: the core's own and any agent. An app is a repository, a branch, and the servers it runs on. Every deploy checks the branch out in the app's folder on each server and runs the deploy command there.</p>
+  <p>The <span class="ui">Apps</span> page deploys git repositories to your servers: the core's own and any agent. An app is <b>one</b> name, repository, branch and way of signing in, deployed to <b>one or more servers</b>. Each server entry is a folder on a server, with its own deploy command, <code>.env</code> and variables. Every deploy checks the branch out in that folder and runs that entry's command there.</p>
+<pre class="diagram">app "shop"  ── git@github.com:acme/shop.git · main · deploy key · webhook · shared variables
+  ├─ web-1     /opt/apps/shop           auto-deploy   .env + variables for production
+  ├─ web-2     /opt/apps/shop           by hand       .env + variables for production
+  └─ web-1     /opt/apps/shop-staging   auto-deploy   .env + variables for staging</pre>
 
   <h3 id="add-app">Add an app<a class="anchor" href="#add-app">#</a></h3>
   <ol class="steps">
-    <li><span class="t">Apps → Add app: repository and sign-in</span>
+    <li><span class="t">Apps → Add app: name, repository, branch and sign-in</span>
       <div class="cards" style="margin-top:8px">
-        <div class="card"><h3>Deploy key</h3><p>With the SSH URL (<code>git@github.com:owner/repo.git</code>). The gate makes a key for this app; add the public key under the repository's <b>Settings → Deploy keys</b>, write access off.</p></div>
+        <div class="card"><h3>Deploy key</h3><p>With the SSH URL (<code>git@github.com:owner/repo.git</code>). The gate makes a key for this app; after saving, add the public key under the repository's <b>Settings → Deploy keys</b>, write access off. One read-only key per app. <span class="ui">New key</span> replaces it.</p></div>
         <div class="card"><h3>Access token</h3><p>With the HTTPS URL. A fine-grained token with <i>Contents: read</i>. Sent only to that repository's host. For hosts other than GitHub or GitLab, type <code>user:token</code>.</p></div>
         <div class="card"><h3>Public repository</h3><p>No sign-in, with the <code>https://</code> URL. Plain <code>http://</code> is refused.</p></div>
       </div>
     </li>
-    <li><span class="t">Folder</span><p>Where the checkout lives on each server's host, for example <code>/opt/apps/shop</code>. The first deploy creates it. Files git doesn't track (a <code>.env</code>, data folders) are left alone on every deploy.</p></li>
-    <li><span class="t">Deploy command</span><p>Runs in that folder after the checkout. Default: <code>docker compose up -d --build --remove-orphans</code>. For your own script, write <code>./deploy.sh</code> (or <code>bash deploy.sh</code>). Lines run in order and the deploy stops at the first that fails. <code>MG_COMMIT</code>, <code>MG_BRANCH</code>, <code>MG_APP</code> and <code>MG_SERVER</code> are set.</p></li>
-    <li><span class="t">.env file <span class="pill">optional</span></span><p>Written as <code>.env</code> in the folder before every deploy. Leave it empty to keep a <code>.env</code> you put on the server by hand.</p></li>
-    <li><span class="t">Servers</span><p>Tick each server the app runs on. <b>Auto-deploy on push</b> decides which of them get every push; the others deploy only when you press <span class="ui">Deploy</span>. For example: auto-deploy staging, deploy production by hand.</p></li>
+    <li><span class="t">Variables for every server <span class="pill">optional</span></span><p>Set for every server's deploy command (see <a href="#add-target">variables</a> below).</p></li>
+    <li><span class="t">Polling <span class="pill">optional</span></span><p>See <a href="#deploy-push">Deploy on push</a>.</p></li>
   </ol>
-  <p>Press <span class="ui">Test access</span> in the app to check that the gate can read the branch.</p>
+  <p>Saving opens the app's own page. Press <span class="ui">Test access</span> there to check that the gate can read the branch.</p>
+
+  <h3 id="app-page">The app's page<a class="anchor" href="#app-page">#</a></h3>
+  <p>The Apps list shows every app with its servers, folders and last result; <span class="ui">Open</span> leads to the app's page, which has:</p>
+  <ul>
+    <li><b>At the top:</b> <span class="ui">Deploy to all</span>, <span class="ui">Settings</span> (name, repository, branch, sign-in, shared variables, polling, and forgetting a pinned host key), <span class="ui">Duplicate</span> and <span class="ui">Delete</span>.</li>
+    <li><b>Servers:</b> one row per server and folder, with its last deploy, commit and whether it deploys on push. On each row: <span class="ui">Deploy</span>, <span class="ui">Cancel</span> while one runs, <span class="ui">Log</span> of the last deploy (live while it runs), <span class="ui">History</span>, <span class="ui">Edit</span> and <span class="ui">Remove</span>.</li>
+    <li><b>Latest commits</b> on the branch, with a chip for each server that runs it. <span class="ui">Deploy</span> on a commit sends that commit to every server.</li>
+    <li><b>Setup:</b> the deploy key, the webhook URL and secret (<span class="ui">New secret</span> replaces it), polling's last check and error, and the shared variables' names.</li>
+  </ul>
+
+  <h3 id="add-target">Add a server to the app<a class="anchor" href="#add-target">#</a></h3>
+  <p><span class="ui">Servers → Add server</span> on the app's page opens a dialog:</p>
+  <ol class="steps">
+    <li><span class="t">Server and folder</span><p>Where the checkout lives on that server's host. A free folder is suggested, such as <code>/opt/apps/shop</code>, then <code>/opt/apps/shop-2</code>. The first deploy creates it. Files git doesn't track (a <code>.env</code>, data folders) are left alone on every deploy.</p></li>
+    <li><span class="t">Deploy command</span><p>Runs in that folder after the checkout. Default: <code>docker compose up -d --build --remove-orphans</code>. For your own script, write <code>./deploy.sh</code> (or <code>bash deploy.sh</code>). Lines run in order and the deploy stops at the first that fails. <code>MG_COMMIT</code>, <code>MG_BRANCH</code>, <code>MG_APP</code>, <code>MG_SERVER</code>, <code>MG_DIR</code> and <code>MG_TARGET</code> (the entry's id) are set.</p></li>
+    <li><span class="t">Deploy on every push, and time limit</span><p>On: this entry gets every push to the branch. Off: it deploys only when you press <span class="ui">Deploy</span>. For example: auto-deploy staging, deploy production by hand. The time limit (default 20 minutes) stops a deploy that hangs.</p></li>
+    <li><span class="t">Environment variables <span class="pill">optional</span></span><p><code>NAME</code> / value pairs for the deploy command only. Build steps see them, and docker compose fills <code>${NAME}</code> in the compose file with them (build args included). They are never written to disk, and the log lists only their names. They are added to the app's variables for every server, and one with the same name replaces the shared one here, for example a different <code>API_URL</code> on staging. Tick <b>Secret</b> to hide a value once saved; leave a saved secret's box empty to keep it. Paste <code>KEY=value</code> lines into a name box to add many at once. Names starting with <code>MG_</code> or <code>GIT_</code>, and <code>PATH</code>, <code>HOME</code> and <code>DOCKER_HOST</code>, are reserved.</p></li>
+    <li><span class="t">.env file <span class="pill">optional</span></span><p>Written as <code>.env</code> in the folder before every deploy, readable only by root. It is not loaded into the server's own environment: your compose file or script reads it. Leave it empty to keep a <code>.env</code> you put on the server by hand.</p></li>
+  </ol>
+  <div class="cards">
+    <div class="card"><h3>One folder, one checkout</h3><p>The gate refuses a folder of a server that this app, or another app, already uses there. The same server can be added again with another folder, to run a second copy such as staging.</p></div>
+    <div class="card"><h3>Copy settings from</h3><p>Starts the entry with another one's command, deploy-on-push choice, time limit, <code>.env</code> and variables; the folder stays its own. Secret values are never sent back to the panel, so type them again.</p></div>
+    <div class="card"><h3>Edit and Remove</h3><p><span class="ui">Edit</span> changes any of the above; moving an entry to another server starts its history over, and waits until a running deploy ends. <span class="ui">Remove</span> stops deploying there and clears that history. Containers and folders stay on the server.</p></div>
+  </div>
+  <div class="note"><div class="h i"><svg><use href="#i-info"/></svg>Apps from an older version</div><p>They move over on their own: each server entry gets the app's former folder, command, <code>.env</code> and time limit, and keeps its own <code>.env</code> if it had one.</p></div>
 
   <h3 id="deploy-push">Deploy on push<a class="anchor" href="#deploy-push">#</a></h3>
   <p>Both triggers deploy only to servers with auto-deploy on, and only for the app's branch. Webhook and polling can be on together: a commit is deployed once.</p>
@@ -752,19 +889,21 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
 
   <h3 id="deploy-runs">How a deploy runs<a class="anchor" href="#deploy-runs">#</a></h3>
 <pre class="diagram">push ─► webhook /hooks/&lt;app&gt; ─┐
-        or polling ───────────┴─► core ──► each auto-deploy server (the core's own, or an agent over mutual TLS)
-                                             └─► runner container:  git fetch + checkout in /opt/apps/&lt;app&gt;
-                                                                    then the deploy command, with the host's Docker</pre>
+        or polling ───────────┴─► core ──► each auto-deploy server entry (the core's own, or an agent over mutual TLS)
+                                             └─► runner container:  git fetch + checkout in that entry's folder
+                                                                    then its .env, variables and deploy command, with the host's Docker</pre>
   <ul>
     <li><b>Credentials stay on the core.</b> It sends them with each deploy and no server keeps them. The runner gets its key or token as a file, deletes it after the checkout, and credentials never show in <code>docker inspect</code>.</li>
     <li><b>Short-lived runner.</b> Each deploy runs in a container from <code>ghcr.io/magdyelsayyad/mg-server-gate-runner</code> (git, ssh, bash, docker CLI with compose), with the host's Docker socket and the app's folder mounted at the same path. Relative bind mounts work, and the compose project name is the folder's name, as if you ran <code>docker compose</code> there yourself.</li>
     <li><b>Not the host shell.</b> Your command runs inside that container: use the docker CLI, not <code>systemctl</code> or host packages.</li>
     <li><b>Pinned host keys.</b> An SSH git server's host key is pinned on first contact; GitHub's and GitLab's published keys are built in.</li>
-    <li><b>One at a time.</b> One deploy per app per server. A push during a deploy runs right after it, and only the newest waits. <span class="ui">Cancel</span> stops a running deploy; the <b>time limit</b> (default 20 minutes) stops one that hangs.</li>
-    <li><b>History &amp; rollback.</b> Each server's last 10 deploys, with logs. <span class="ui">Deploy again</span> on an older commit is a rollback.</li>
-    <li><b>Alerts.</b> Failed deploys, automatic deploys, and the first success after a failure go through the alert webhook and email.</li>
-    <li><b>Deleting an app</b> stops deploying it and clears its history. Its containers and folder stay on the servers.</li>
+    <li><b>One at a time per folder.</b> Two folders of one app on one server deploy side by side. A push during a deploy runs right after it, and only the newest waits. <span class="ui">Cancel</span> stops a running deploy; the <b>time limit</b> stops one that hangs.</li>
+    <li><b>History &amp; rollback.</b> The last 10 deploys in each folder, with logs. <span class="ui">Deploy again</span> on an older commit is a rollback.</li>
+    <li><b>Alerts.</b> Failed deploys, automatic deploys, and the first success after a failure go through the alert webhook and email. When one server holds the app in two folders, the message names the folder.</li>
+    <li><b>Deleting an app</b> stops deploying it and clears its history. Its containers and folders stay on the servers.</li>
+    <li><b>Duplicate</b> copies the repository, sign-in and shared variables, not the servers: add those to the copy in other folders.</li>
   </ul>
+  <div class="note warn"><div class="h"><svg><use href="#i-warn"/></svg>Keep agents on the core's version</div><p>An older agent still deploys, but runs one deploy of an app at a time even across folders, and shows all of the app's runs in each folder's history.</p></div>
 </section>
 
 <!-- ================= OPERATIONS ================= -->
@@ -878,7 +1017,7 @@ sudo docker compose up -d</pre></div>
   <div class="cards">
     <div class="card"><h3>Sign-in</h3><p>Username and password from <code>.env</code> (at least 12 characters). Only a bcrypt hash is stored, re-applied at every start. No second factor: use a long random password. <code>setup</code> makes <code>.env</code> mode 600.</p></div>
     <div class="card"><h3>IP allowlist first</h3><p>Checked before anything else. Only <code>/healthz</code>, the ACME path and <code>/hooks/&lt;app id&gt;</code> are open. Webhooks need the app's HMAC signature (or GitLab token), can only deploy that app's branch, and deploy its tip as the git host reports it, so a delivery sent again can't roll an app back.</p></div>
-    <div class="card"><h3>Secrets at rest</h3><p>Deploy keys, access tokens and app <code>.env</code> contents live in the core's <code>state.json</code> (mode 600). Back it up and keep it private.</p></div>
+    <div class="card"><h3>Secrets at rest</h3><p>Deploy keys, access tokens, each app server's <code>.env</code> contents and variables (secret ones included) live in the core's <code>state.json</code> (mode 600). Secret values are never sent back to the browser. Back it up and keep it private.</p></div>
     <div class="card"><h3>Rate limits &amp; sessions</h3><p>8 failed sign-ins per IP per 15 minutes. The IP is the connection's own unless it comes from the gate's nginx, so <code>X-Forwarded-For</code> can't fake it. Sessions live in memory for 12 hours; a restart signs everyone out.</p></div>
     <div class="card"><h3>Browser hardening</h3><p>Changes need a custom header and a same-origin check (CSRF). Cookies are <code>HttpOnly</code> and <code>SameSite=Strict</code>. Strict Content-Security-Policy.</p></div>
     <div class="card"><h3>Input checking</h3><p>Domains, container names, IPs and ports match strict patterns before reaching nginx. “Extra nginx directives” is the one free-form field: it may hold blocks of its own but can't close the <code>location</code> it is in or leave a quote open, and <code>nginx -t</code> still checks it.</p></div>
@@ -956,6 +1095,10 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
       <tr><td><code>internal/nginx</code></td><td>Vhost templates, apply/test/rollback.</td></tr>
       <tr><td><code>internal/certs</code></td><td>ACME (HTTP-01) issuance and renewal.</td></tr>
       <tr><td><code>internal/alerts</code></td><td>Rules, webhook and email.</td></tr>
+      <tr><td><code>internal/deploy</code></td><td>App deploys: the queue per app and folder, the runner containers, history, webhooks and polling.</td></tr>
+      <tr><td><code>internal/store</code></td><td>The core's <code>state.json</code>: servers, apps and their server entries, alerts, allowlist.</td></tr>
+      <tr><td><code>internal/selfupdate</code></td><td>Updating the gate or an agent from the panel, with rollback.</td></tr>
+      <tr><td><code>internal/cloudflare</code></td><td>Cloudflare's edge ranges, for reading the visitor's real IP.</td></tr>
       <tr><td><code>internal/server</code></td><td>The core's HTTP API, sign-in, and <code>/api/s/&lt;server&gt;/…</code> routing.</td></tr>
       <tr><td><code>web/static</code></td><td>The UI (plain ES modules, no build step), embedded in the binary.</td></tr>
     </tbody>

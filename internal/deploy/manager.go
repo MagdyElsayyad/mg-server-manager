@@ -48,7 +48,7 @@ type Manager struct {
 	bg     context.Context
 
 	mu         sync.Mutex
-	jobs       map[string]*job // by app|server
+	jobs       map[string]*job // by app|target
 	polling    map[string]bool
 	deliveries map[string]time.Time // app|delivery ID of webhooks already handled
 
@@ -79,7 +79,8 @@ type request struct {
 }
 
 type job struct {
-	next *request // the newest deploy asked for while this one runs
+	server string   // where the target lives
+	next   *request // the newest deploy asked for while this one runs
 }
 
 func NewManager(ctx context.Context, st *store.Store, c Caller, n Notifier) *Manager {
@@ -87,7 +88,7 @@ func NewManager(ctx context.Context, st *store.Store, c Caller, n Notifier) *Man
 		deliveries: map[string]time.Time{}, commits: map[string]commitsSeen{}}
 }
 
-func key(app, server string) string { return app + "|" + server }
+func key(app, target string) string { return app + "|" + target }
 
 func access(a *store.App) Access {
 	return Access{Auth: a.Auth, Key: a.KeyPriv, Token: a.Token, KnownHosts: a.KnownHosts}
@@ -97,10 +98,10 @@ func access(a *store.App) Access {
 var watchEvery = 3 * time.Second
 
 // Queued is the commit (or "latest") waiting to deploy after the current one, if any.
-func (m *Manager) Queued(app, server string) string {
+func (m *Manager) Queued(app, target string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if j := m.jobs[key(app, server)]; j != nil && j.next != nil {
+	if j := m.jobs[key(app, target)]; j != nil && j.next != nil {
 		if j.next.Commit == "" {
 			return "latest"
 		}
@@ -109,41 +110,41 @@ func (m *Manager) Queued(app, server string) string {
 	return ""
 }
 
-// Deploy deploys an app to servers (its targets; all of them when servers is empty).
-// A server already deploying the app does this one right after, newest request first.
-func (m *Manager) Deploy(appID string, servers []string, commit, trigger, user string) (int, error) {
-	return m.deploy(appID, servers, request{Commit: commit, Trigger: trigger, User: user})
+// Deploy deploys an app to targets (all of them when targets is empty). A target
+// already deploying does this one right after, newest request first.
+func (m *Manager) Deploy(appID string, targets []string, commit, trigger, user string) (int, error) {
+	return m.deploy(appID, targets, request{Commit: commit, Trigger: trigger, User: user})
 }
 
-func (m *Manager) deploy(appID string, servers []string, req request) (int, error) {
+func (m *Manager) deploy(appID string, targets []string, req request) (int, error) {
 	snap := m.st.Snapshot()
 	a := snap.App(appID)
 	if a == nil {
 		return 0, errors.New("app not found")
 	}
-	if len(servers) == 0 {
+	if len(targets) == 0 {
 		for _, t := range a.Targets {
-			servers = append(servers, t.Server)
+			targets = append(targets, t.ID)
 		}
 	}
-	if len(servers) == 0 {
-		return 0, errors.New("this app has no servers: add one in its settings")
+	if len(targets) == 0 {
+		return 0, errors.New("this app has no servers yet: add one on its page")
 	}
-	for _, s := range servers {
-		if a.Target(s) == nil {
-			return 0, fmt.Errorf("server %q is not a target of this app", s)
+	for _, id := range targets {
+		if a.Target(id) == nil {
+			return 0, fmt.Errorf("%q is not one of this app's servers", id)
 		}
 	}
-	for _, s := range servers {
-		m.start(appID, s, req, "")
+	for _, id := range targets {
+		m.start(appID, a.Target(id).Server, id, req, "")
 	}
-	return len(servers), nil
+	return len(targets), nil
 }
 
-// start runs req on one server, or queues it behind the deploy already running there.
+// start runs req on one target, or queues it behind the deploy already running there.
 // With watch set, the job first follows that already started run.
-func (m *Manager) start(appID, server string, req request, watch string) {
-	k := key(appID, server)
+func (m *Manager) start(appID, server, target string, req request, watch string) {
+	k := key(appID, target)
 	m.mu.Lock()
 	if j := m.jobs[k]; j != nil {
 		r := req
@@ -151,13 +152,13 @@ func (m *Manager) start(appID, server string, req request, watch string) {
 		m.mu.Unlock()
 		return
 	}
-	m.jobs[k] = &job{}
+	m.jobs[k] = &job{server: server}
 	m.mu.Unlock()
 	go func() {
 		if watch != "" {
-			m.follow(appID, server, watch)
+			m.follow(appID, target, watch)
 		} else {
-			m.once(appID, server, req)
+			m.once(appID, target, req)
 		}
 		for {
 			m.mu.Lock()
@@ -170,18 +171,18 @@ func (m *Manager) start(appID, server string, req request, watch string) {
 			req = *j.next
 			j.next = nil
 			m.mu.Unlock()
-			m.once(appID, server, req)
+			m.once(appID, target, req)
 		}
 	}()
 }
 
-func (m *Manager) setLast(appID, server string, ref store.AppRunRef) {
+func (m *Manager) setLast(appID, target string, ref store.AppRunRef) {
 	err := m.st.Update(func(s *store.State) error {
 		a := s.App(appID)
 		if a == nil {
 			return errors.New("app removed")
 		}
-		t := a.Target(server)
+		t := a.Target(target)
 		if t == nil {
 			return errors.New("target removed")
 		}
@@ -193,7 +194,7 @@ func (m *Manager) setLast(appID, server string, ref store.AppRunRef) {
 		return nil
 	})
 	if err != nil && err.Error() != "app removed" && err.Error() != "target removed" {
-		log.Printf("deploy: saving the state of %s on %s: %v", appID, server, err)
+		log.Printf("deploy: saving the state of %s, target %s: %v", appID, target, err)
 	}
 }
 
@@ -211,30 +212,28 @@ func (m *Manager) learn(appID, line string) {
 	})
 }
 
-// Spec builds what a server needs for one deploy of a.
-func SpecFor(a *store.App, server, serverName, commit, trigger, user string) Spec {
-	return Spec{App: a.ID, Name: a.Name, Server: serverName, Repo: a.Repo, Branch: a.Branch, Commit: commit,
-		Auth: a.Auth, Key: a.KeyPriv, Token: a.Token, KnownHosts: a.KnownHosts, Dir: a.Dir, Command: a.Command,
-		EnvFile: EnvFileFor(a, server), Env: EnvFor(a, server), TimeoutMin: a.TimeoutMin, Trigger: trigger, User: user}
+// SpecFor builds what a server needs for one deploy of a to its target t.
+func SpecFor(a *store.App, t *store.AppTarget, serverName, commit, trigger, user string) Spec {
+	return Spec{App: a.ID, Target: t.ID, Name: a.Name, Server: serverName, Repo: a.Repo, Branch: a.Branch, Commit: commit,
+		Auth: a.Auth, Key: a.KeyPriv, Token: a.Token, KnownHosts: a.KnownHosts, Dir: t.Dir, Command: t.Command,
+		EnvFile: t.EnvFile, Env: EnvFor(a, t), TimeoutMin: t.TimeoutMin, Trigger: trigger, User: user}
 }
 
-// EnvFileFor returns the .env a deploy of a to server writes: the server's own when it
-// has one, else the app's.
-func EnvFileFor(a *store.App, server string) string {
-	if t := a.Target(server); t != nil && t.EnvFile != "" {
-		return t.EnvFile
-	}
-	return a.EnvFile
+// EnvFor returns the environment of a deploy to t: the app's shared variables, with
+// the target's own added or replacing those of the same name.
+func EnvFor(a *store.App, t *store.AppTarget) []EnvVar {
+	return MergeEnv(EnvVars(a.Env), EnvVars(t.Env))
 }
 
-// EnvFor returns the environment of a deploy of a to server: the app's variables, with
-// the server's own added or replacing those of the same name.
-func EnvFor(a *store.App, server string) []EnvVar {
-	var own []store.AppEnv
-	if t := a.Target(server); t != nil {
-		own = t.Env
+// SharedDir is t's folder when the app has another target on the same server, so logs
+// and notifications can tell the two apart, and "" otherwise.
+func SharedDir(a *store.App, t *store.AppTarget) string {
+	for _, o := range a.Targets {
+		if o.ID != t.ID && o.Server == t.Server {
+			return t.Dir
+		}
 	}
-	return MergeEnv(EnvVars(a.Env), EnvVars(own))
+	return ""
 }
 
 // EnvVars drops what a deploy does not need of stored variables.
@@ -267,14 +266,17 @@ func MergeEnv(base, over []EnvVar) []EnvVar {
 	return out
 }
 
-func (m *Manager) once(appID, server string, req request) {
+func (m *Manager) once(appID, target string, req request) {
 	ctx := m.bg
 	snap := m.st.Snapshot()
 	a := snap.App(appID)
-	if a == nil || a.Target(server) == nil {
+	if a == nil || a.Target(target) == nil {
 		return
 	}
-	prev := m.previousState(appID, server)
+	t := a.Target(target)
+	server := t.Server
+	dir := SharedDir(a, t)
+	prev := m.previousState(appID, target)
 	commit := req.Commit
 	if commit == "" {
 		// Name the commit up front, so every server gets the same one. If the git host
@@ -292,9 +294,9 @@ func (m *Manager) once(appID, server string, req request) {
 		}
 	}
 	ref := store.AppRunRef{State: StateStarting, Commit: commit, Trigger: req.Trigger, Started: time.Now()}
-	m.setLast(appID, server, ref)
-	spec := SpecFor(a, server, m.call.Name(server), commit, req.Trigger, req.User)
-	limit := time.Duration(max(a.TimeoutMin, 1)) * time.Minute
+	m.setLast(appID, target, ref)
+	spec := SpecFor(a, t, m.call.Name(server), commit, req.Trigger, req.User)
+	limit := time.Duration(max(t.TimeoutMin, 1)) * time.Minute
 
 	var run Run
 	var err error
@@ -306,8 +308,8 @@ func (m *Manager) once(appID, server string, req request) {
 		if callStatus(err) != http.StatusConflict || waited > limit {
 			break
 		}
-		ref.Message = "Waiting for the deploy already running on this server"
-		m.setLast(appID, server, ref)
+		ref.Message = "Waiting for the deploy already running in this folder"
+		m.setLast(appID, target, ref)
 		select {
 		case <-ctx.Done():
 			return
@@ -316,13 +318,13 @@ func (m *Manager) once(appID, server string, req request) {
 	}
 	if err != nil {
 		ref.State, ref.Message, ref.Finished = StateFailed, "Could not start: "+err.Error(), time.Now()
-		m.setLast(appID, server, ref)
-		m.report(a.Name, server, ref, prev)
+		m.setLast(appID, target, ref)
+		m.report(a.Name, server, dir, ref, prev)
 		return
 	}
 	ref.ID, ref.State, ref.Message = run.ID, StateRunning, ""
-	m.setLast(appID, server, ref)
-	m.watch(ctx, a.Name, appID, server, ref, limit, prev)
+	m.setLast(appID, target, ref)
+	m.watch(ctx, a.Name, appID, server, target, dir, ref, limit, prev)
 }
 
 // tip reads the commit at the tip of a's branch ("" if the git host cannot be read).
@@ -355,17 +357,19 @@ func (m *Manager) tip(ctx context.Context, a *store.App, expect string) string {
 }
 
 // follow resumes watching a run the core started before it restarted.
-func (m *Manager) follow(appID, server, runID string) {
+func (m *Manager) follow(appID, target, runID string) {
 	snap := m.st.Snapshot()
 	a := snap.App(appID)
-	if a == nil || a.Target(server) == nil || a.Target(server).Last == nil {
+	if a == nil || a.Target(target) == nil || a.Target(target).Last == nil {
 		return
 	}
-	m.watch(m.bg, a.Name, appID, server, *a.Target(server).Last, time.Duration(max(a.TimeoutMin, 1))*time.Minute, "")
+	t := a.Target(target)
+	m.watch(m.bg, a.Name, appID, t.Server, target, SharedDir(a, t), *t.Last,
+		time.Duration(max(t.TimeoutMin, 1))*time.Minute, "")
 }
 
 // watch polls the server until the run ends, then records and reports the outcome.
-func (m *Manager) watch(ctx context.Context, name, appID, server string, ref store.AppRunRef, limit time.Duration, prev string) {
+func (m *Manager) watch(ctx context.Context, name, appID, server, target, dir string, ref store.AppRunRef, limit time.Duration, prev string) {
 	deadline := time.Now().Add(limit + 10*time.Minute)
 	lastErr := ""
 	for {
@@ -389,13 +393,13 @@ func (m *Manager) watch(ctx context.Context, name, appID, server string, ref sto
 			}
 			if e := err.Error(); e != lastErr {
 				lastErr = e
-				log.Printf("deploy: %s on %s: %v (retrying)", name, server, err)
+				log.Printf("deploy: %s on %s: %v (retrying)", name, where(m.call.Name(server), dir), err)
 			}
 			continue
 		}
 		if run.Commit != "" && run.Commit != ref.Commit {
 			ref.Commit = run.Commit
-			m.setLast(appID, server, ref)
+			m.setLast(appID, target, ref)
 		}
 		if !Finished(run.State) {
 			continue
@@ -406,14 +410,22 @@ func (m *Manager) watch(ctx context.Context, name, appID, server string, ref sto
 		}
 		break
 	}
-	m.setLast(appID, server, ref)
-	m.report(name, server, ref, prev)
+	m.setLast(appID, target, ref)
+	m.report(name, server, dir, ref, prev)
 }
 
-func (m *Manager) previousState(appID, server string) string {
+// where names a server, and the folder when it holds more than one target of the app.
+func where(serverName, dir string) string {
+	if dir == "" {
+		return serverName
+	}
+	return serverName + " (" + dir + ")"
+}
+
+func (m *Manager) previousState(appID, target string) string {
 	snap := m.st.Snapshot()
 	if a := snap.App(appID); a != nil {
-		if t := a.Target(server); t != nil && t.Last != nil && Finished(t.Last.State) {
+		if t := a.Target(target); t != nil && t.Last != nil && Finished(t.Last.State) {
 			return t.Last.State
 		}
 	}
@@ -428,11 +440,16 @@ func short(c string) string {
 }
 
 // report logs the outcome and notifies about failures, automatic deploys and recoveries.
-func (m *Manager) report(name, server string, ref store.AppRunRef, prev string) {
-	where := m.call.Name(server)
+// dir is the target's folder when the app has several on that server, else "".
+func (m *Manager) report(name, server, dir string, ref store.AppRunRef, prev string) {
+	where := where(m.call.Name(server), dir)
 	commit := ""
 	if ref.Commit != "" {
 		commit = " (" + short(ref.Commit) + ")"
+	}
+	// A notification already names the server: the folder tells two targets there apart.
+	if dir != "" {
+		commit += " in " + dir
 	}
 	switch ref.State {
 	case StateSucceeded:
@@ -461,60 +478,70 @@ func (m *Manager) Resume() {
 			if t.Last.ID == "" {
 				ref := *t.Last
 				ref.State, ref.Message, ref.Finished = StateFailed, "Interrupted: the core restarted before the deploy started", time.Now()
-				m.setLast(a.ID, t.Server, ref)
+				m.setLast(a.ID, t.ID, ref)
 				continue
 			}
-			m.start(a.ID, t.Server, request{}, t.Last.ID)
+			m.start(a.ID, t.Server, t.ID, request{}, t.Last.ID)
 		}
 	}
 }
 
-// Cancel stops an app's running deploy on one server.
-func (m *Manager) Cancel(ctx context.Context, appID, server string) error {
+// Cancel stops an app's running deploy on one target.
+func (m *Manager) Cancel(ctx context.Context, appID, target string) error {
 	snap := m.st.Snapshot()
 	a := snap.App(appID)
-	if a == nil || a.Target(server) == nil {
+	if a == nil || a.Target(target) == nil {
 		return errors.New("app or server not found")
 	}
 	m.mu.Lock()
-	if j := m.jobs[key(appID, server)]; j != nil {
+	if j := m.jobs[key(appID, target)]; j != nil {
 		j.next = nil // a cancel also drops what was queued
 	}
 	m.mu.Unlock()
-	t := a.Target(server)
+	t := a.Target(target)
 	if t.Last == nil || t.Last.ID == "" || Finished(t.Last.State) {
 		return errors.New("nothing is deploying there")
 	}
-	return m.call.Call(ctx, server, http.MethodPost, "/deploys/"+t.Last.ID+"/cancel", map[string]any{}, nil)
+	return m.call.Call(ctx, t.Server, http.MethodPost, "/deploys/"+t.Last.ID+"/cancel", map[string]any{}, nil)
 }
 
-// Forget drops any queued deploys and removes an app's runs (and their logs) from
-// servers, in the background.
-func (m *Manager) Forget(appID string, servers []string) {
+// Gone is a target that was removed, as Forget needs it.
+type Gone struct{ ID, Server string }
+
+// Forget drops any queued deploys of removed targets and deletes their runs (and logs)
+// from their servers, in the background. With all set the whole app was removed.
+func (m *Manager) Forget(appID string, gone []Gone, all bool) {
 	m.mu.Lock()
-	for _, s := range servers {
-		if j := m.jobs[key(appID, s)]; j != nil {
+	for _, g := range gone {
+		if j := m.jobs[key(appID, g.ID)]; j != nil {
 			j.next = nil
 		}
 	}
 	m.mu.Unlock()
-	for _, s := range servers {
+	done := map[string]bool{}
+	for _, g := range gone {
+		path := "/deploys?app=" + appID + "&target=" + g.ID
+		if all {
+			if done[g.Server] {
+				continue
+			}
+			done[g.Server], path = true, "/deploys?app="+appID
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(m.bg, time.Minute)
 			defer cancel()
-			if err := m.call.Call(ctx, s, http.MethodDelete, "/deploys?app="+appID, nil, nil); err != nil {
-				log.Printf("deploy: removing the runs of %s from %s: %v", appID, s, err)
+			if err := m.call.Call(ctx, g.Server, http.MethodDelete, path, nil, nil); err != nil {
+				log.Printf("deploy: removing the runs of %s from %s: %v", appID, g.Server, err)
 			}
 		}()
 	}
 }
 
-// DropServer cancels any queued deploys targeting a server that was removed from the core.
+// DropServer cancels any queued deploys to a server that was removed from the core.
 func (m *Manager) DropServer(server string) {
-	suffix := "|" + server
 	m.mu.Lock()
-	for k, j := range m.jobs {
-		if strings.HasSuffix(k, suffix) {
+	for _, j := range m.jobs {
+		if j.server == server {
 			j.next = nil
 		}
 	}
@@ -555,7 +582,7 @@ func autoTargets(a *store.App) []string {
 	var out []string
 	for _, t := range a.Targets {
 		if t.Auto {
-			out = append(out, t.Server)
+			out = append(out, t.ID)
 		}
 	}
 	return out
@@ -592,7 +619,7 @@ func (m *Manager) Webhook(appID string, h http.Header, body []byte) (int, string
 	}
 	targets := autoTargets(a)
 	if len(targets) == 0 {
-		return http.StatusOK, "no server deploys this app automatically: turn on auto-deploy for a server in the app's settings"
+		return http.StatusOK, "no server deploys this app automatically: turn on auto-deploy for a server on the app's page"
 	}
 	user := push.Pusher
 	if user == "" {

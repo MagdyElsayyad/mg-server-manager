@@ -2,10 +2,15 @@ import { h, icon } from "./dom.js";
 import { api, ago, toast, fail, busy, confirmDialog, drawer, badge, empty, field, check, poll, streamInto } from "./lib.js";
 
 // ---- Apps: git repositories the gate deploys to servers ----------------------------
+//
+// An app is one repository, one access and one name. It runs in one or more targets:
+// a folder on a server, each with its own deploy command, .env and variables. A server
+// can hold the same app in several folders, never two apps in one folder.
 
 const DEFAULT_COMMAND = "docker compose up -d --build --remove-orphans";
 const short = c => (c ? c.slice(0, 7) : "");
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "app";
+const appHref = id => `#/apps/${encodeURIComponent(id)}`;
 
 function runBadge(t) {
   const l = t.last;
@@ -23,6 +28,12 @@ function runBadge(t) {
 const running = t => t.last && (t.last.state === "starting" || t.last.state === "running");
 const triggerText = { manual: "by hand", webhook: "on push", poll: "new commit found", redeploy: "redeploy" };
 
+// label names a target: its server, and its folder when the app has another target
+// on the same server.
+function label(a, t) {
+  return a.targets.some(o => o.id !== t.id && o.server === t.server) ? `${t.name} · ${t.dir}` : t.name;
+}
+
 function hookURL(a) { return location.origin + a.webhookPath; }
 
 // A webhook address GitHub can never reach: through an SSH tunnel or a private address.
@@ -31,8 +42,8 @@ function hookUnreachable() {
   return location.protocol !== "https:" || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)/.test(host);
 }
 
-function copyButton(getText, label = "Copy") {
-  const b = h("button", { class: "sm", type: "button" }, icon("copy"), label);
+function copyButton(getText, text = "Copy") {
+  const b = h("button", { class: "sm", type: "button" }, icon("copy"), text);
   b.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(getText()); toast("Copied"); }
     catch { toast("Your browser blocked copying: select the text and copy it by hand", "error"); }
@@ -40,53 +51,53 @@ function copyButton(getText, label = "Copy") {
   return b;
 }
 
-export function apps(root, app) {
+export function apps(root, app, id) {
+  return id ? appPage(root, app, id) : appList(root, app);
+}
+
+// ---- the list ------------------------------------------------------------------------
+
+function appList(root, app) {
   const body = h("div", {});
-  const add = () => editApp(null, app, a => { load(); showApp(a.id, app, load); });
+  const add = () => editApp(null, app, a => { location.hash = appHref(a.id); });
   root.append(h("div", { class: "page" },
     h("div", { class: "page-head" }, h("h1", {}, "Apps"), h("span", { class: "sub" }, "Deploy from git to your servers"),
       h("span", { class: "spacer" }), h("button", { class: "primary", type: "button", onclick: add }, icon("plus"), "Add app")),
     body));
 
-  let list = [];
+  let list = [], lastSig = "";
   async function load() {
     const r = await api.get("/api/apps");
     list = r.apps;
-    render();
+    const sig = JSON.stringify(list); // redrawn only on a change: see appPage
+    if (sig !== lastSig) { lastSig = sig; render(); }
   }
 
   function render() {
     if (!list.length) {
       body.replaceChildren(h("div", { class: "card" }, empty("No apps yet",
-        "Add a repository with a docker-compose.yml or a deploy script. The gate checks it out on the servers you choose and runs the deploy command there, by hand or on every push to the branch.",
+        "Add a repository with a docker-compose.yml or a deploy script. Then add the servers it runs on, each with its own folder, .env and deploy command. It deploys by hand or on every push to the branch.",
         h("button", { class: "primary", type: "button", onclick: add }, icon("plus"), "Add app"))));
       return;
     }
     const rows = list.map(a => {
       const auto = a.targets.filter(t => t.auto).length;
       return h("tr", {},
-        h("td", {}, h("a", { href: "#/apps", class: "cell-main", onclick: e => { e.preventDefault(); showApp(a.id, app, load); } }, a.name),
+        h("td", {}, h("a", { href: appHref(a.id), class: "cell-main" }, a.name),
           h("div", { class: "cell-sub mono" }, a.repo), h("div", { class: "cell-sub" }, `branch ${a.branch}`, a.head ? ` · at ${short(a.head)}` : "")),
         h("td", {}, a.targets.length ? h("div", { class: "stack" }, a.targets.map(t => h("div", {},
-          h("div", { class: "row" }, h("span", {}, t.name), runBadge(t), t.auto ? h("span", { class: "chip" }, "auto") : null,
-            t.last?.id && !t.missing ? h("button", { class: "ghost sm", type: "button", "aria-label": `Deploy log of ${a.name} on ${t.name}`,
-              onclick: () => runLog(t.server, t.name, t.last.id) }, icon("logs"), "Log") : null),
-          t.queued ? h("div", { class: "cell-sub" }, `then ${t.queued === "latest" ? "the latest commit" : short(t.queued)}`) : null,
-          t.last?.state === "failed" ? h("div", { class: "error-text" }, t.last.message) : null,
-          t.last && !running(t) && t.last.finished ? h("div", { class: "cell-sub" }, `${triggerText[t.last.trigger] || t.last.trigger} · ${ago(t.last.finished)}`) : null)))
-          : h("span", { class: "muted" }, "No servers")),
+          h("div", { class: "row" }, h("span", {}, t.name), runBadge(t), t.auto ? h("span", { class: "chip" }, "auto") : null),
+          h("div", { class: "cell-sub mono" }, t.dir),
+          t.last?.state === "failed" ? h("div", { class: "error-text" }, t.last.message) : null)))
+          : h("a", { href: appHref(a.id), class: "muted" }, "No servers yet: add one")),
         h("td", {}, auto ? h("div", { class: "stack small" },
           h("div", {}, "Webhook on push"),
           a.poll ? h("div", {}, `Polling every ${a.pollMinutes} min`) : null,
           a.pollError ? h("div", { class: "error-text" }, a.pollError) : null) : h("span", { class: "muted" }, "By hand only")),
         h("td", {}, h("div", { class: "actions" },
-          h("button", { class: "ghost sm", type: "button", disabled: a.targets.length ? null : true, "aria-label": `Deploy ${a.name}`,
+          h("button", { class: "ghost sm", type: "button", disabled: a.targets.length ? null : true, "aria-label": `Deploy ${a.name} to all its servers`,
             onclick: e => busy(e.currentTarget, () => deployNow(a, null, load)) }, "Deploy"),
-          h("button", { class: "ghost sm", type: "button", onclick: () => showApp(a.id, app, load) }, "Open"),
-          h("button", { class: "ghost sm", type: "button", onclick: () => editApp(a, app, load) }, "Edit"),
-          h("button", { class: "ghost sm", type: "button", "aria-label": `Duplicate ${a.name}`,
-            onclick: () => editApp(a, app, c => { load(); showApp(c.id, app, load); }, true) }, "Duplicate"),
-          h("button", { class: "ghost sm danger", type: "button", onclick: e => busy(e.currentTarget, () => removeApp(a, load)) }, "Delete"))));
+          h("button", { class: "ghost sm", type: "button", onclick: () => { location.hash = appHref(a.id); } }, "Open"))));
     });
     body.replaceChildren(h("div", { class: "card table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "App"), h("th", {}, "Servers"), h("th", {}, "Deploys automatically"), h("th", {}, h("span", { hidden: true }, "Actions")))),
@@ -96,13 +107,15 @@ export function apps(root, app) {
   return poll(load, 5000);
 }
 
-async function deployNow(a, servers, done, commit) {
-  const names = (servers ? a.targets.filter(t => servers.includes(t.server)) : a.targets).map(t => t.name).join(", ");
+// deployNow deploys a to targets (all of them when targets is null).
+async function deployNow(a, targets, done, commit) {
+  const list = targets || a.targets;
+  const where = list.map(t => `${t.name} (${t.dir})`).join(", ");
   if (!await confirmDialog({ title: commit ? `Deploy ${short(commit)} of ${a.name}?` : `Deploy ${a.name}?`, confirm: "Deploy",
-    body: `${commit ? `Commit ${short(commit)}` : `The newest commit of ${a.branch}`} is checked out in ${a.dir} on ${names}, then the deploy command runs there.` })) return;
+    body: `${commit ? `Commit ${short(commit)}` : `The newest commit of ${a.branch}`} is checked out on ${where}, then each one's deploy command runs there.` })) return false;
   try {
-    const r = await api.post(`/api/apps/${encodeURIComponent(a.id)}/deploy`, { servers: servers || [], commit: commit || "" });
-    toast(`Deploying ${a.name} to ${r.servers} server${r.servers > 1 ? "s" : ""}`);
+    const r = await api.post(`/api/apps/${encodeURIComponent(a.id)}/deploy`, { targets: targets ? targets.map(t => t.id) : [], commit: commit || "" });
+    toast(`Deploying ${a.name} to ${r.servers} place${r.servers > 1 ? "s" : ""}`);
     done?.();
     return true;
   } catch (e) { fail(e); }
@@ -110,38 +123,124 @@ async function deployNow(a, servers, done, commit) {
   return false;
 }
 
-// deployAndWatch deploys to one server and opens the live log once the run starts.
+// deployAndWatch deploys to one target and opens the live log once the run starts.
 async function deployAndWatch(a, t, done, commit) {
   const before = t.last ? { id: t.last.id, started: t.last.started } : null;
-  if (await deployNow(a, [t.server], done, commit)) watchNewRun(a.id, t.server, before, t.name);
+  if (await deployNow(a, [t], done, commit)) watchNewRun(a.id, t.id, before, label(a, t));
 }
 
-async function removeApp(a, done) {
-  if (!await confirmDialog({ title: `Delete ${a.name}?`, danger: true, confirm: "Delete app",
-    body: `The gate stops deploying it and forgets its deploy history. Everything already running stays as it is, and ${a.dir} stays on each server: stop it there with docker compose down. Remove the deploy key and the webhook from the repository too.` })) return;
-  try { await api.del(`/api/apps/${encodeURIComponent(a.id)}`); toast(`${a.name} deleted`); } catch (e) { fail(e); }
-  done();
-}
+// ---- one app, on its own page ----------------------------------------------------------
 
-// ---- one app: its servers, setup and history -----------------------------------------
+function appPage(root, app, id) {
+  const title = h("h1", {}, "App");
+  const sub = h("span", { class: "sub mono" });
+  const headActions = h("div", { class: "row" });
+  const targetsBox = h("div", { class: "card" }, h("p", { class: "muted" }, "Loading…"));
+  const commitsBox = h("div", { class: "card" });
+  const setupBox = h("div", { class: "card" });
+  root.append(h("div", { class: "page" },
+    h("div", { class: "stack" }, h("a", { href: "#/apps", class: "back" }, "← Apps"),
+      h("div", { class: "page-head" }, h("div", { class: "app-title" }, title, sub), h("span", { class: "spacer" }), headActions)),
+    targetsBox, commitsBox, setupBox));
 
-function showApp(id, app, refresh) {
-  const statusBox = h("div", { class: "stack" }, h("div", { class: "muted" }, "Loading…"));
-  const commitsBox = h("div", { class: "stack" });
-  const setupBox = h("div", { class: "stack" });
-  const d = drawer("App");
-  d.body.append(statusBox, commitsBox, setupBox);
-  let a = null, built = false;
+  let a = null, setupKey = "", lastSig = "", lastPaint = 0;
   let commits = null, commitsErr = "", commitsHead; // commitsHead: the branch tip they were read at
 
   async function load() {
-    a = await api.get(`/api/apps/${encodeURIComponent(id)}`);
-    d.head.textContent = a.name;
-    renderStatus();
+    try { a = await api.get(`/api/apps/${encodeURIComponent(id)}`); }
+    catch (e) {
+      if (e.status === 404) { targetsBox.replaceChildren(empty("This app no longer exists", null, h("a", { href: "#/apps" }, "Back to the apps"))); stop(); return; }
+      throw e;
+    }
+    title.textContent = a.name;
+    sub.textContent = `${a.repo} · ${a.branch}`;
+    // Redrawn only when something changed (or for the "ago" times, now and then): a
+    // button replaced under the pointer between press and release loses the click.
+    const sig = JSON.stringify(a);
+    if (sig !== lastSig || Date.now() - lastPaint > 30000) {
+      lastSig = sig; lastPaint = Date.now();
+      renderHead();
+      renderTargets();
+      if (a.head === commitsHead) renderCommits(); // which servers run each commit
+    }
     if (a.head !== commitsHead) { commitsHead = a.head; loadCommits(); }
-    else renderCommits();
-    if (!built) { built = true; renderSetup(); }
+    // The setup only changes when the app is edited: rebuilding it on every poll would
+    // drop a selection in the key or secret.
+    const key = JSON.stringify([a.updated, a.auth, a.keyPub, a.webhookSecret, a.poll, a.pollMinutes, a.polled, a.pollError, a.env]);
+    if (key !== setupKey) { setupKey = key; renderSetup(); }
   }
+  const reload = () => load().catch(fail);
+
+  function renderHead() {
+    headActions.replaceChildren(...[
+      a.targets.length ? h("button", { class: "primary", type: "button", onclick: e => busy(e.currentTarget, () => deployNow(a, null, reload)) }, "Deploy to all") : null,
+      h("button", { type: "button", onclick: () => editApp(a, app, reload) }, icon("edit"), "Settings"),
+      h("button", { type: "button", onclick: () => editApp(a, app, c => { location.hash = appHref(c.id); }, true) }, icon("copy"), "Duplicate"),
+      h("button", { class: "danger", type: "button", onclick: e => busy(e.currentTarget, removeApp) }, icon("trash"), "Delete"),
+    ].filter(Boolean));
+  }
+
+  async function removeApp() {
+    const dirs = [...new Set(a.targets.map(t => t.dir))].join(", ") || "its folders";
+    if (!await confirmDialog({ title: `Delete ${a.name}?`, danger: true, confirm: "Delete app",
+      body: `The gate stops deploying it and forgets its deploy history. Everything already running stays as it is, and ${dirs} stays on each server: stop it there with docker compose down. Remove the deploy key and the webhook from the repository too.` })) return;
+    try { await api.del(`/api/apps/${encodeURIComponent(a.id)}`); toast(`${a.name} deleted`); location.hash = "#/apps"; } catch (e) { fail(e); }
+  }
+
+  // ---- servers
+
+  function renderTargets() {
+    const add = h("button", { class: "primary sm", type: "button", onclick: () => targetDialog(a, null, app, saved => { a = saved; reload(); }) }, icon("plus"), "Add server");
+    const head = h("div", { class: "card-head" }, h("h2", {}, "Servers"), h("span", { class: "sub" }, "each in its own folder, with its own .env and deploy command"), h("span", { class: "spacer" }), add);
+    if (!a.targets.length) {
+      targetsBox.replaceChildren(head, empty("No servers yet",
+        "Add the servers this app runs on. Each gets a folder, a deploy command, a .env and variables of its own. Add a server twice, in two folders, to run two copies there, such as staging and production.",
+        h("button", { class: "primary", type: "button", onclick: () => add.click() }, icon("plus"), "Add server")));
+      return;
+    }
+    const act = (text, fn, cls, aria) => h("button", { class: "ghost sm " + (cls || ""), type: "button", "aria-label": aria || null, onclick: e => busy(e.currentTarget, fn) }, text);
+    const rows = a.targets.map(t => {
+      const lbl = label(a, t);
+      const extras = [t.auto ? "deploys on every push" : "deploys by hand",
+        t.env?.length ? `${t.env.length} variable${t.env.length > 1 ? "s" : ""}` : "", t.envFile ? ".env" : "",
+        t.command !== DEFAULT_COMMAND ? "own command" : ""].filter(Boolean).join(" · ");
+      return h("tr", {},
+        h("td", {}, h("div", { class: "cell-main" }, t.name), h("div", { class: "dir" }, t.dir), h("div", { class: "cell-sub" }, extras)),
+        h("td", {}, runBadge(t),
+          t.last?.message && t.last.state !== "succeeded" ? h("div", { class: t.last.state === "failed" ? "error-text" : "cell-sub" }, t.last.message) : null,
+          t.queued ? h("div", { class: "cell-sub" }, `then ${t.queued === "latest" ? "the latest commit" : short(t.queued)}`) : null,
+          t.last ? h("div", { class: "cell-sub" }, `${triggerText[t.last.trigger] || t.last.trigger || ""} · started ${ago(t.last.started)}`) : null,
+          t.deployed && t.last?.state !== "succeeded" ? h("div", { class: "cell-sub" }, `running ${short(t.deployed)} since ${ago(t.at)}`) : null),
+        h("td", {}, h("div", { class: "actions" },
+          t.missing ? null : act("Deploy", () => deployAndWatch(a, t, reload), "", `Deploy to ${lbl}`),
+          running(t) && t.last.id ? act("Cancel", () => cancel(t), "danger", `Cancel the deploy on ${lbl}`) : null,
+          t.last?.id && !t.missing ? act("Log", async () => runLog(t.server, lbl, t.last.id), "", `Last deploy log on ${lbl}`) : null,
+          t.missing ? null : act("History", async () => history(a, t, reload), "", `Deploy history on ${lbl}`),
+          act("Edit", async () => targetDialog(a, t, app, saved => { a = saved; reload(); }), "", `Edit ${lbl}`),
+          act("Remove", () => removeTarget(t), "danger", `Remove ${lbl}`))));
+    });
+    targetsBox.replaceChildren(head, h("div", { class: "table-wrap" }, h("table", { class: "targets" }, h("tbody", {}, rows))),
+      h("p", { class: "muted small" }, `Branch ${a.branch}`, a.head ? ` is at ${short(a.head)}${a.headSeen ? ` (seen ${ago(a.headSeen)})` : ""}` : "", "."));
+  }
+
+  async function cancel(t) {
+    if (!await confirmDialog({ title: `Cancel the deploy on ${label(a, t)}?`, danger: true, confirm: "Cancel deploy",
+      body: "The deploy is stopped where it is. Whatever its command already did stays done: containers it started keep running." })) return;
+    try { await api.post(`/api/apps/${encodeURIComponent(a.id)}/cancel`, { target: t.id }); toast("Canceled"); } catch (e) { fail(e); }
+    reload();
+  }
+
+  async function removeTarget(t) {
+    if (!await confirmDialog({ title: `Remove ${t.name} (${t.dir}) from ${a.name}?`, danger: true, confirm: "Remove",
+      body: `The gate stops deploying there and forgets the deploy history there. What already runs stays: stop it with docker compose down in ${t.dir}, and remove the folder if you no longer need it.` })) return;
+    try {
+      a = await api.del(`/api/apps/${encodeURIComponent(a.id)}/targets/${encodeURIComponent(t.id)}`);
+      toast(`${t.name} (${t.dir}) removed`);
+    } catch (e) { fail(e); }
+    reload();
+  }
+
+  // ---- commits
 
   async function loadCommits() {
     if (!commits) renderCommits();
@@ -152,7 +251,7 @@ function showApp(id, app, refresh) {
     renderCommits();
   }
 
-  // renderCommits lists the branch's newest commits and the servers running each.
+  // renderCommits lists the branch's newest commits and the targets running each.
   function renderCommits() {
     const head = h("div", { class: "card-head" }, h("h2", {}, "Latest commits"), h("span", { class: "sub" }, `on ${a.branch}`));
     if (!commits) { commitsBox.replaceChildren(head, h("p", { class: "muted" }, "Reading the repository…")); return; }
@@ -166,53 +265,21 @@ function showApp(id, app, refresh) {
         h("td", { class: "mono", title: c.id }, short(c.id)),
         h("td", {}, h("div", { class: "cell-main" }, c.subject || "(no message)"),
           h("div", { class: "cell-sub" }, [c.author, c.when ? ago(c.when) : ""].filter(Boolean).join(" · ")),
-          on.length ? h("div", { class: "row" }, on.map(t => h("span", { class: "chip", title: `Running on ${t.name}` }, t.name))) : null),
+          on.length ? h("div", { class: "row" }, on.map(t => h("span", { class: "chip", title: `Running on ${t.name} in ${t.dir}` }, label(a, t)))) : null),
         h("td", {}, h("div", { class: "actions" }, a.targets.length
           ? h("button", { class: "ghost sm", type: "button", "aria-label": `Deploy ${short(c.id)} to all servers`,
-            onclick: e => busy(e.currentTarget, () => deployNow(a, null, load, c.id)) }, "Deploy") : null)));
+            onclick: e => busy(e.currentTarget, () => deployNow(a, null, reload, c.id)) }, "Deploy") : null)));
     });
-    commitsBox.replaceChildren(head,
-      h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, rows))),
-      commitsErr ? h("p", { class: "error-text" }, commitsErr) : null);
+    // replaceChildren, unlike h, would show a null as the text "null".
+    commitsBox.replaceChildren(head, h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, rows))),
+      ...(commitsErr ? [h("p", { class: "error-text" }, commitsErr)] : []));
   }
 
-  function renderStatus() {
-    const rows = a.targets.map(t => {
-      const act = (text, fn, cls) => h("button", { class: "ghost sm " + (cls || ""), type: "button", onclick: e => busy(e.currentTarget, fn) }, text);
-      return h("tr", {},
-        h("td", {}, h("div", { class: "cell-main" }, t.name), h("div", { class: "cell-sub" }, t.auto ? "deploys on every push" : "deploys by hand", t.env?.length ? ` · ${t.env.length} own variable${t.env.length > 1 ? "s" : ""}` : "", t.envFile ? " · own .env" : "")),
-        h("td", {}, runBadge(t),
-          t.last?.message && t.last.state !== "succeeded" ? h("div", { class: t.last.state === "failed" ? "error-text" : "cell-sub" }, t.last.message) : null,
-          t.queued ? h("div", { class: "cell-sub" }, `then ${t.queued === "latest" ? "the latest commit" : short(t.queued)}`) : null,
-          t.last ? h("div", { class: "cell-sub" }, `${triggerText[t.last.trigger] || t.last.trigger || ""} · started ${ago(t.last.started)}`) : null,
-          t.deployed && t.last?.state !== "succeeded" ? h("div", { class: "cell-sub" }, `running ${short(t.deployed)} since ${ago(t.at)}`) : null),
-        h("td", {}, h("div", { class: "actions" },
-          t.missing ? null : act("Deploy", () => deployAndWatch(a, t, load)),
-          running(t) && t.last.id ? act("Cancel", () => cancel(t), "danger") : null,
-          t.last?.id && !t.missing ? act("Log", async () => runLog(t.server, t.name, t.last.id)) : null,
-          t.missing ? null : act("History", async () => history(a, t, load)))));
-    });
-    statusBox.replaceChildren(
-      h("div", { class: "card-head" }, h("h2", {}, "Servers"), h("span", { class: "spacer" }),
-        a.targets.length ? h("button", { class: "primary sm", type: "button", onclick: e => busy(e.currentTarget, () => deployNow(a, null, load)) }, "Deploy to all") : null),
-      a.targets.length ? h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, rows)))
-        : h("p", { class: "muted" }, "No servers yet: choose them under Edit."),
-      h("p", { class: "muted small" }, `Branch ${a.branch}`, a.head ? ` is at ${short(a.head)}${a.headSeen ? ` (seen ${ago(a.headSeen)})` : ""}` : "",
-        ` · checked out in ${a.dir}`));
-  }
-
-  async function cancel(t) {
-    if (!await confirmDialog({ title: `Cancel the deploy on ${t.name}?`, danger: true, confirm: "Cancel deploy",
-      body: "The deploy is stopped where it is. Whatever its command already did stays done: containers it started keep running." })) return;
-    try { await api.post(`/api/apps/${encodeURIComponent(a.id)}/cancel`, { server: t.server }); toast("Canceled"); } catch (e) { fail(e); }
-    load();
-  }
+  // ---- setup: access, webhook, polling, shared variables
 
   function renderSetup() {
     const parts = [h("div", { class: "card-head" }, h("h2", {}, "Setup"), h("span", { class: "spacer" }),
-      h("button", { class: "sm", type: "button", onclick: e => busy(e.currentTarget, testAccess) }, "Test access"),
-      h("button", { class: "sm", type: "button", onclick: () => { d.close(); editApp(a, app, refresh); } }, icon("edit"), "Edit"),
-      h("button", { class: "sm", type: "button", onclick: () => { d.close(); editApp(a, app, c => { refresh?.(); showApp(c.id, app, refresh); }, true); } }, icon("copy"), "Duplicate"))];
+      h("button", { class: "sm", type: "button", onclick: e => busy(e.currentTarget, testAccess) }, "Test access"))];
     if (a.auth === "key") {
       const pre = h("pre", { class: "out cmd", tabindex: "0", "aria-label": "Deploy key" }, a.keyPub);
       parts.push(h("fieldset", {}, h("legend", {}, "1. Deploy key"),
@@ -235,7 +302,7 @@ function showApp(id, app, refresh) {
       field("Payload URL", h("pre", { class: "out cmd", tabindex: "0" }, url)),
       h("div", { class: "row" }, copyButton(() => url, "Copy URL")),
       hookUnreachable() ? h("div", { class: "callout warning" }, h("p", {},
-        `GitHub cannot reach ${location.origin}: this panel is open through a tunnel or a private address. Use the gate's public HTTPS domain in the URL instead (see "Give the gate its own address" in the README), or turn on polling below.`)) : null,
+        `GitHub cannot reach ${location.origin}: this panel is open through a tunnel or a private address. Use the gate's public HTTPS domain in the URL instead (see "Give the gate its own address" in the README), or turn on polling in Settings.`)) : null,
       field("Secret", secret),
       h("div", { class: "row" }, copyButton(() => a.webhookSecret, "Copy secret"),
         h("button", { class: "sm", type: "button", onclick: e => busy(e.currentTarget, newSecret) }, "New secret")),
@@ -243,10 +310,15 @@ function showApp(id, app, refresh) {
     parts.push(h("fieldset", {}, h("legend", {}, "3. Or poll for new commits"),
       h("p", { class: "small" }, a.poll
         ? `The core checks ${a.branch} every ${a.pollMinutes} min and deploys a new commit to the auto-deploy servers. No inbound access needed.`
-        : "Off. Turn it on under Edit when GitHub cannot reach the gate."),
+        : "Off. Turn it on in Settings when GitHub cannot reach the gate."),
       a.polled ? h("p", { class: "muted small" }, `Last checked ${ago(a.polled)}`) : null,
       a.pollError ? h("div", { class: "callout critical" }, h("p", {}, a.pollError)) : null));
-    setupBox.replaceChildren(h("div", { class: "card" }, h("div", { class: "form" }, parts)));
+    parts.push(h("fieldset", {}, h("legend", {}, "Variables for every server"),
+      a.env.length
+        ? h("p", { class: "small" }, "Every deploy gets ", a.env.map((e, i) => [i ? ", " : "", h("span", { class: "mono" }, e.name)]),
+          ". A server's own variable of the same name replaces one. Change them in Settings.")
+        : h("p", { class: "small muted" }, "None. Set variables each server shares in Settings, or give each server its own.")));
+    setupBox.replaceChildren(h("div", { class: "form" }, parts));
   }
 
   async function testAccess() {
@@ -255,34 +327,165 @@ function showApp(id, app, refresh) {
       if (r.ok) toast(`Access works: ${a.branch} is at ${short(r.head)}`);
       else toast(r.error, "error");
     } catch (e) { fail(e); }
-    await load(); renderSetup();
+    reload();
   }
 
   async function newKey() {
     if (!await confirmDialog({ title: "Make a new deploy key?", danger: true, confirm: "New key",
       body: "Deploys use the new key from now on. Add it to the repository, and remove the old one there." })) return;
     try { await api.post(`/api/apps/${encodeURIComponent(a.id)}/key`); toast("New deploy key: add it to the repository"); } catch (e) { fail(e); }
-    await load(); renderSetup();
+    reload();
   }
 
   async function newSecret() {
     if (!await confirmDialog({ title: "Make a new webhook secret?", danger: true, confirm: "New secret",
       body: "Pushes are refused until the webhook in the repository has the new secret." })) return;
     try { await api.post(`/api/apps/${encodeURIComponent(a.id)}/secret`); toast("New secret: update the webhook"); } catch (e) { fail(e); }
-    await load(); renderSetup();
+    reload();
   }
 
   const stop = poll(load, 3000);
-  d.onClose(() => { stop(); refresh?.(); });
+  return stop;
 }
 
-// ---- runs on one server --------------------------------------------------------------
+// ---- add or change one server of an app ----------------------------------------------
+
+// modal opens a dialog with a scrolling body between its title and its buttons.
+function modal(title) {
+  const dlg = h("dialog", { class: "modal wide" });
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.addEventListener("cancel", e => { e.preventDefault(); close(); });
+  document.body.append(dlg);
+  return { dlg, close, title: h("h2", {}, title) };
+}
+
+// targetDialog adds a server to a (t is null) or changes its target t.
+function targetDialog(a, t, app, done) {
+  const isNew = !t;
+  const servers = app.servers.length ? app.servers : [{ id: "local", name: "This server", local: true }];
+  const serverName = s => s.local ? `${s.name} (core)` : s.name;
+  const server = h("select", { required: true }, servers.map(s => h("option", { value: s.id }, serverName(s))));
+  if (t && !servers.some(s => s.id === t.server)) server.append(h("option", { value: t.server }, `${t.name} (removed)`));
+  server.value = t?.server || servers[0].id;
+
+  // A new target's folder: the app's name, numbered when this server already has one.
+  const taken = (srv, d) => a.targets.some(o => o.id !== t?.id && o.server === srv && o.dir === d);
+  const suggest = srv => {
+    const base = `/opt/apps/${slug(a.name)}`;
+    let d = base;
+    for (let n = 2; taken(srv, d); n++) d = `${base}-${n}`;
+    return d;
+  };
+  const dir = h("input", { type: "text", required: true, spellcheck: "false", value: t?.dir || suggest(server.value), class: "mono" });
+  let dirTouched = !isNew;
+  dir.addEventListener("input", () => { dirTouched = true; checkDir(); });
+  server.addEventListener("change", () => { if (!dirTouched) dir.value = suggest(server.value); checkDir(); });
+  const dirErr = h("div", { class: "error-text", role: "alert" });
+  const checkDir = () => {
+    const dup = taken(server.value, dir.value.trim());
+    dirErr.textContent = dup ? `This app is already in ${dir.value.trim()} on this server: choose another folder.` : "";
+    dir.setCustomValidity(dup ? "taken" : "");
+    return !dup;
+  };
+
+  const command = h("textarea", { rows: "3", spellcheck: "false", class: "mono" }, t?.command || DEFAULT_COMMAND);
+  const auto = h("input", { type: "checkbox", checked: t ? !!t.auto : true });
+  const timeout = h("input", { type: "number", min: "1", max: "120", value: String(t?.timeoutMin || 20) });
+  const envFile = h("textarea", { rows: "6", spellcheck: "false", class: "mono", placeholder: "DATABASE_URL=…\nSECRET_KEY=…" }, t?.envFile || "");
+
+  let env = envEditor(t?.env || []);
+  const envHolder = h("div", {}, env.el);
+  const envCount = h("span", {});
+  const setCount = () => { const n = env.value().length; envCount.textContent = n ? ` (${n})` : " (optional)"; };
+  envHolder.addEventListener("input", setCount);
+  envHolder.addEventListener("click", () => setTimeout(setCount));
+  setCount();
+  const envBox = h("details", { open: t?.env?.length ? true : null },
+    h("summary", {}, "Environment variables", envCount),
+    h("div", { class: "stack" },
+      h("p", { class: "muted small" }, a.env.length
+        ? `Set for the deploy command here, after the app's shared ones (${a.env.map(e => e.name).join(", ")}): a variable of the same name replaces the shared one. Not written to disk.`
+        : "Set for the deploy command here: build steps see them, and docker compose fills in ${NAME} with them. Not written to disk. Paste KEY=value lines into a name box to add many at once."),
+      envHolder));
+  const fileMark = h("span", {});
+  const setMark = () => { fileMark.textContent = envFile.value.trim() ? "" : " (optional)"; };
+  envFile.addEventListener("input", setMark);
+  setMark();
+  const fileBox = h("details", { open: t?.envFile ? true : null },
+    h("summary", {}, ".env file", fileMark),
+    h("div", { class: "stack" },
+      h("p", { class: "muted small" }, "Written as .env in the folder before every deploy, readable only by root. Leave it empty to keep a .env you put there by hand."),
+      envFile));
+
+  // A new server can start from another one's settings: the folder stays its own.
+  let copyNote = h("p", { class: "muted small", hidden: true });
+  let copyRow = null;
+  if (isNew && a.targets.length) {
+    const from = h("select", {}, h("option", { value: "" }, "Start empty"),
+      a.targets.map(o => h("option", { value: o.id }, `${o.name} · ${o.dir}`)));
+    from.addEventListener("change", () => {
+      const o = a.targets.find(x => x.id === from.value);
+      if (!o) return;
+      command.value = o.command; envFile.value = o.envFile || ""; timeout.value = String(o.timeoutMin || 20); auto.checked = !!o.auto;
+      const plain = (o.env || []).filter(e => !e.secret);
+      const secrets = (o.env || []).filter(e => e.secret).map(e => e.name);
+      env = envEditor(plain);
+      envHolder.replaceChildren(env.el);
+      setCount(); setMark();
+      envBox.open = plain.length > 0 || secrets.length > 0; fileBox.open = !!o.envFile;
+      copyNote.hidden = !secrets.length;
+      copyNote.textContent = secrets.length ? `Secret values are never sent back to the panel, so these were not copied: add them again: ${secrets.join(", ")}.` : "";
+    });
+    copyRow = field("Copy settings from", from, "its command, .env and variables; the folder stays this one's");
+  }
+
+  const err = h("div", { class: "error-text", role: "alert" });
+  const save = h("button", { class: "primary", type: "submit" }, isNew ? "Add server" : "Save changes");
+  const m = modal(isNew ? `Add a server to ${a.name}` : `${t.name} · ${t.dir}`);
+  const form = h("form", { class: "panel" }, m.title,
+    h("div", { class: "modal-body" },
+      copyRow, copyNote,
+      h("div", { class: "form-row where" }, field("Server", server), field("Folder", dir, "on the server's host")),
+      dirErr,
+      h("p", { class: "muted small" }, "One folder holds one checkout. Add this server again with another folder to run a second copy there, such as staging next to production."),
+      field("Deploy command", command, "runs in the folder after every checkout"),
+      h("p", { class: "muted small" }, "It runs in a container with git, bash and the docker CLI (compose included), talking to the server's Docker. Lines run in order and the deploy stops at the first that fails. Use the docker CLI, not host tools like systemctl. MG_COMMIT, MG_BRANCH, MG_DIR and MG_SERVER are set."),
+      h("div", { class: "form-row" }, check("Deploy on every push", auto, "and when polling finds a new commit"), field("Time limit (minutes)", timeout)),
+      envBox, fileBox),
+    h("div", { class: "modal-foot" }, err,
+      h("div", { class: "form-actions" }, h("button", { type: "button", onclick: m.close }, "Cancel"), save)));
+  m.dlg.append(form);
+  m.dlg.showModal();
+  (isNew ? server : dir).focus();
+  checkDir();
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault(); err.textContent = "";
+    if (!checkDir()) { dir.focus(); return; }
+    const payload = { server: server.value, dir: dir.value.trim(), command: command.value, envFile: envFile.value,
+      env: env.value(), timeoutMin: Number(timeout.value), auto: auto.checked };
+    await busy(save, async () => {
+      try {
+        const base = `/api/apps/${encodeURIComponent(a.id)}/targets`;
+        const saved = isNew ? await api.post(base, payload) : await api.put(`${base}/${encodeURIComponent(t.id)}`, payload);
+        toast(isNew ? `Added ${payload.dir} on ${server.selectedOptions[0].textContent}` : "Saved");
+        m.close();
+        done(saved);
+      } catch (ex) { err.textContent = ex.message; }
+    });
+  });
+}
+
+// ---- runs on one target ----------------------------------------------------------------
 
 async function history(a, t, done) {
   const box = h("div", { class: "muted" }, "Loading…");
-  drawer(`${a.name} on ${t.name}`, box);
+  drawer(`${a.name} on ${t.name} · ${t.dir}`, box);
   try {
-    const runs = await api.get(`/api/s/${encodeURIComponent(t.server)}/deploys?app=${encodeURIComponent(a.id)}`);
+    // Runs from before an app had targets carry no target: they are the deploys of
+    // the app's first target on that server, the one they were moved into.
+    const first = a.targets.find(o => o.server === t.server)?.id === t.id;
+    const runs = await api.get(`/api/s/${encodeURIComponent(t.server)}/deploys?app=${encodeURIComponent(a.id)}&target=${encodeURIComponent(t.id)}${first ? "" : "&legacy=0"}`);
     if (!runs.length) { box.replaceChildren(empty("No deploys here yet", null)); return; }
     const took = r => r.finished && r.started ? duration(Math.max(1000, Date.parse(r.finished) - Date.parse(r.started))) : "";
     box.className = "table-wrap";
@@ -292,9 +495,9 @@ async function history(a, t, done) {
         h("td", { class: "mono" }, short(r.commit) || "–"),
         h("td", {}, runStateBadge(r), r.message && r.state !== "succeeded" ? h("div", { class: "cell-sub" }, r.message) : null, took(r) ? h("div", { class: "cell-sub" }, took(r)) : null),
         h("td", {}, h("div", { class: "actions" },
-          h("button", { class: "ghost sm", type: "button", onclick: () => runLog(t.server, t.name, r.id) }, "Log"),
+          h("button", { class: "ghost sm", type: "button", onclick: () => runLog(t.server, label(a, t), r.id) }, "Log"),
           r.commit && r.state !== "running" ? h("button", { class: "ghost sm", type: "button", onclick: e => busy(e.currentTarget, () => deployAndWatch(a, t, done, r.commit)) }, "Deploy again") : null)))))),
-      h("p", { class: "muted small" }, `Each server keeps the last 10 deploys of an app.`));
+      h("p", { class: "muted small" }, "Each server keeps the last 10 deploys of each folder."));
   } catch (e) { box.textContent = e.message; }
 }
 
@@ -345,26 +548,27 @@ function runLog(server, name, runID) {
     .catch(e => { if (e.name !== "AbortError") pre.append(document.createTextNode("\n" + e.message)); });
 }
 
-// watchNewRun opens the log of the deploy that starts on a server after `before` (the
-// target's last run when Deploy was pressed). It gives up after two minutes.
-async function watchNewRun(appID, server, before, name) {
+// watchNewRun opens the log of the deploy that starts on a target after `before` (its
+// last run when Deploy was pressed). It gives up after two minutes.
+async function watchNewRun(appID, targetID, before, name) {
   for (let i = 0; i < 80; i++) {
     await new Promise(r => setTimeout(r, 1500));
     let a;
     try { a = await api.get(`/api/apps/${encodeURIComponent(appID)}`); } catch { return; }
-    const l = a.targets.find(x => x.server === server)?.last;
+    const t = a.targets.find(x => x.id === targetID);
+    const l = t?.last;
     if (!l || (l.id === before?.id && l.started === before?.started)) continue;
-    if (l.id && l.id !== before?.id) { runLog(server, name, l.id); return; }
+    if (l.id && l.id !== before?.id) { runLog(t.server, name, l.id); return; }
     if (isFinished(l.state)) return; // it could not start: the app shows why
   }
 }
 
 const isFinished = s => s === "succeeded" || s === "failed" || s === "canceled";
 
-// ---- add or change an app ----------------------------------------------------------
+// ---- variables -----------------------------------------------------------------------
 
-// envEditor edits the app's environment variables. A saved secret comes back without
-// its value; sending it empty keeps the saved one (the server matches it by name).
+// envEditor edits environment variables. A saved secret comes back without its value;
+// sending it empty keeps the saved one (the server matches it by name).
 function envEditor(initial) {
   const list = h("div", { class: "stack env-list" });
   const rows = [];
@@ -430,6 +634,8 @@ function parseEnv(text) {
   return out;
 }
 
+// ---- add or change an app: what its servers share ---------------------------------------
+
 // editApp adds an app (a is null), changes a, or with copy adds a new app filled in from a.
 function editApp(a, app, done, copy = false) {
   const isNew = !a || copy;
@@ -442,53 +648,10 @@ function editApp(a, app, done, copy = false) {
   const token = h("input", { type: "password", autocomplete: "off", spellcheck: "false",
     placeholder: a?.hasToken ? "Saved. Paste to replace" : "github_pat_… or glpat-…" });
   const tokenField = field("Access token", token, "read access to the repository is enough");
-  const dir = h("input", { type: "text", required: true, value: copy ? "/opt/apps/" + slug(name.value) : a?.dir || "/opt/apps/", spellcheck: "false" });
-  let dirTouched = !isNew;
-  dir.addEventListener("input", () => { dirTouched = true; });
-  name.addEventListener("input", () => { if (!dirTouched) dir.value = "/opt/apps/" + slug(name.value); });
-  const command = h("textarea", { rows: "3", spellcheck: "false" }, a?.command || DEFAULT_COMMAND);
-  const envFile = h("textarea", { rows: "5", spellcheck: "false", placeholder: "DATABASE_URL=…\nSECRET_KEY=…" }, a?.envFile || "");
   const env = envEditor(a?.env || []);
-  const timeout = h("input", { type: "number", min: "1", max: "120", value: String(a?.timeoutMin || 20) });
   const pollOn = h("input", { type: "checkbox", checked: !!a?.poll });
   const pollMin = h("input", { type: "number", min: "1", max: "1440", value: String(a?.pollMinutes || 2) });
   const clearHosts = h("input", { type: "checkbox" });
-
-  const servers = app.servers.length ? app.servers : [{ id: "local", name: "This server", local: true }];
-  const picks = servers.map(s => {
-    const t = a?.targets.find(x => x.server === s.id);
-    const on = h("input", { type: "checkbox", checked: a ? !!t : s.local });
-    const auto = h("input", { type: "checkbox", checked: a ? !!t?.auto : true });
-    const label = s.local ? `${s.name} (core)` : s.name;
-    const env = envEditor(t?.env || []);
-    const count = h("span", {});
-    const setCount = () => { const n = env.value().length; count.textContent = n ? ` (${n})` : ""; };
-    env.el.addEventListener("input", setCount);
-    env.el.addEventListener("click", () => setTimeout(setCount));
-    setCount();
-    const envBox = h("details", { class: "target-env", open: t?.env?.length ? true : null },
-      h("summary", { class: "small" }, `Variables only for ${label}`, count),
-      h("div", { class: "stack" },
-        h("p", { class: "muted small" }, "Added to the app's variables on this server. One with the same name as an app variable replaces it here."),
-        env.el));
-    const envFile = h("textarea", { rows: "4", spellcheck: "false", placeholder: "Empty: this server gets the app's .env file" }, t?.envFile || "");
-    const fileMark = h("span", {});
-    const setMark = () => { fileMark.textContent = envFile.value ? " (own)" : ""; };
-    envFile.addEventListener("input", setMark);
-    setMark();
-    const fileBox = h("details", { class: "target-env", open: t?.envFile ? true : null },
-      h("summary", { class: "small" }, `.env file only for ${label}`, fileMark),
-      h("div", { class: "stack" },
-        h("p", { class: "muted small" }, "Written as .env on this server instead of the app's .env file. The whole file is replaced, not merged: leave it empty to use the app's."),
-        envFile));
-    const envRow = h("tr", {}, h("td", { colspan: "2" }, envBox, fileBox));
-    const sync = () => { auto.disabled = !on.checked; envRow.hidden = !on.checked; };
-    on.addEventListener("change", sync);
-    sync();
-    return { id: s.id, on, auto, env, envFile, rows: [h("tr", {},
-      h("td", {}, check(label, on)),
-      h("td", {}, check("Auto-deploy on push", auto))), envRow] };
-  });
 
   const syncAuth = () => {
     tokenField.hidden = authSel.value !== "token";
@@ -508,36 +671,24 @@ function editApp(a, app, done, copy = false) {
       authSel.value === "key" && !a ? h("p", { class: "muted small" }, "The gate makes a deploy key for this app. After saving, add it to the repository.") : null,
       copy && a.auth === "key" ? h("p", { class: "muted small" }, "With the same repository the copy uses the same deploy key. With another one, the gate makes a new key to add there.") : null,
       !isNew && a.knownHosts ? check("Forget the git server's pinned SSH host key", clearHosts, "Only if that server really changed its key.") : null),
-    h("fieldset", {}, h("legend", {}, "On each server"),
-      field("Folder", dir, "the checkout, on the server's host"),
-      field("Deploy command", command, "runs in the folder after every checkout"),
-      h("p", { class: "muted small" }, "It runs in a container with git, bash and the docker CLI (compose included), talking to the server's Docker. Lines run in order and the deploy stops at the first that fails. Use the docker CLI, not host tools like systemctl. MG_COMMIT, MG_BRANCH and MG_SERVER are set."),
-      h("details", { open: a?.env?.length ? true : null }, h("summary", {}, `Environment variables${a?.env?.length ? ` (${a.env.length})` : " (optional)"}`),
-        h("div", { class: "stack" },
-          h("p", { class: "muted small" }, "Set for the deploy command only: your build steps see them, and docker compose fills in ${NAME} with them, build args included. Every server gets these; give a server its own under Servers below. They are not written to disk. Paste KEY=value lines into a name box to add many at once."),
-          env.el)),
-      h("details", { open: a?.envFile ? true : null }, h("summary", {}, ".env file (optional)"),
-        h("div", { class: "stack" }, h("p", { class: "muted small" }, "Written as .env in the folder before every deploy. A server can have its own under Servers below. Leave it empty to keep a .env you put there by hand."), envFile)),
-      h("div", { class: "form-row" }, field("Time limit (minutes)", timeout))),
-    h("fieldset", {}, h("legend", {}, "Servers"),
-      h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, picks.map(p => p.rows)))),
-      h("p", { class: "muted small" }, "Auto-deploy servers get every push to the branch. The others are only deployed when you press Deploy.")),
+    h("fieldset", {}, h("legend", {}, "Variables for every server"),
+      h("p", { class: "muted small" }, "Optional. Every server's deploy command gets these; a server's own variable of the same name replaces one. Each server's folder, deploy command and .env are set on the app's page, under Servers."),
+      env.el),
     h("fieldset", {}, h("legend", {}, "Find new commits"),
-      h("p", { class: "muted small" }, "Pushes arrive by webhook (set up after saving). Polling works without any inbound access."),
+      h("p", { class: "muted small" }, "Pushes arrive by webhook (set up on the app's page). Polling works without any inbound access."),
       h("div", { class: "row" }, check("Also check the branch every", pollOn), pollMin, h("span", {}, "minutes"))),
     err, h("div", { class: "form-actions" }, h("button", { type: "button", onclick: () => dr.close() }, "Cancel"), save));
   pollMin.style.width = "90px";
-  if (copy) form.prepend(h("p", { class: "muted small" }, `A new app with the settings of ${a.name}, its token and secret values included. It gets its own webhook secret and no deploy history. Change what you need, then add it.`));
-  const dr = drawer(copy ? `Duplicate ${a.name}` : isNew ? "Add app" : `Edit ${a.name}`, form);
+  if (copy) form.prepend(h("p", { class: "muted small" }, `A new app with the repository, access and shared variables of ${a.name}, its token and secret values included. Its servers are not copied, since a copy in the same folders would overwrite ${a.name}: add them on the new app's page, in other folders.`));
+  else if (!a) form.prepend(h("p", { class: "muted small" }, "First the repository and how to reach it. After saving, add the servers it runs on, each with its own folder, .env and deploy command."));
+  const dr = drawer(copy ? `Duplicate ${a.name}` : isNew ? "Add app" : `${a.name} settings`, form);
   name.focus();
 
   form.addEventListener("submit", async e => {
     e.preventDefault(); err.textContent = "";
     const payload = {
       name: name.value.trim(), repo: repo.value.trim(), branch: branch.value.trim(), auth: authSel.value, token: token.value.trim(),
-      dir: dir.value.trim(), command: command.value, envFile: envFile.value, env: env.value(), timeoutMin: Number(timeout.value),
-      poll: pollOn.checked, pollMinutes: Number(pollMin.value), clearKnownHosts: clearHosts.checked, copyFrom: copy ? a.id : "",
-      targets: picks.filter(p => p.on.checked).map(p => ({ server: p.id, auto: p.auto.checked, env: p.env.value(), envFile: p.envFile.value })),
+      env: env.value(), poll: pollOn.checked, pollMinutes: Number(pollMin.value), clearKnownHosts: clearHosts.checked, copyFrom: copy ? a.id : "",
     };
     await busy(save, async () => {
       try {

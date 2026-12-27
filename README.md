@@ -417,21 +417,31 @@ Then, in the core with that server selected, open the **Nginx** page. It should 
 
 ## Deploy apps from git
 
-The **Apps** page deploys git repositories to your servers: the core's own and any agent. An app is a repository, a branch, and the servers it runs on. Every deploy checks the branch out in the app's folder on each server and runs the deploy command there.
+The **Apps** page deploys git repositories to your servers: the core's own and any agent. An app is one repository, one branch and one way of signing in, deployed to one or more **servers**. Each server entry is a folder on a server, with its own deploy command, `.env` and variables. Every deploy checks the branch out in that folder and runs that entry's deploy command there.
 
 ### Add an app
 
-1. **Apps → Add app.** Give the repository URL and pick how the gate signs in:
+1. **Apps → Add app.** Give the app a name, the repository URL and branch, and pick how the gate signs in:
    - **Deploy key** with the SSH URL (`git@github.com:owner/repo.git`). The gate makes a key for this app. After saving, the app shows the public key: add it under the repository's **Settings → Deploy keys**, with write access off. One key per app, read-only, for that one repository.
    - **Access token** with the HTTPS URL (`https://github.com/owner/repo.git`): a fine-grained token with *Contents: read* on the repository. It is sent only to that repository's host. For a host other than GitHub or GitLab, type it as `user:token`.
    - **Public repository:** no sign-in, with the `https://` URL. Plain `http://` repositories are refused.
-2. **Folder:** where the checkout lives on each server's host, for example `/opt/apps/shop`. The first deploy creates it. Files git doesn't track (a `.env`, data folders) are left alone on every deploy.
-3. **Deploy command:** runs in that folder after the checkout. The default is `docker compose up -d --build --remove-orphans`. For your own script, write `./deploy.sh` (or `bash deploy.sh`). Lines run in order and the deploy stops at the first that fails. `MG_COMMIT`, `MG_BRANCH`, `MG_APP` and `MG_SERVER` are set.
-4. **Environment variables** (optional): `NAME` / value pairs set for the deploy command only. Build steps see them, and docker compose fills `${NAME}` in the compose file with them (build args included). They are not written to disk, and the log lists only their names. Tick **Secret** to hide a value in the panel once saved; leave a saved secret's box empty to keep it. Paste `KEY=value` lines into a name box to add many at once. Names starting with `MG_` or `GIT_`, and `PATH`, `HOME` and `DOCKER_HOST`, are reserved. Every server gets these; to give one server its own values, open **Variables only for …** under that server in **Servers**: its variables are added on that server, and one with the same name as an app variable replaces it there (for example a different `API_URL` on staging and production).
-5. **.env file** (optional): written as `.env` in the folder before every deploy. Leave it empty to keep a `.env` you put on the server by hand.
-6. **Servers:** tick each server the app runs on. **Auto-deploy on push** decides which of them get every push to the branch. The others are deployed only when you press **Deploy**, which lets you, for example, auto-deploy staging and deploy production by hand.
 
-Press **Test access** in the app to check that the gate can read the branch.
+   **Variables for every server** (optional) are set for every server's deploy command (see variables below).
+2. Saving opens the app's own page. Press **Test access** there to check that the gate can read the branch.
+
+### Add a server to the app
+
+On the app's page, **Servers → Add server** opens a dialog:
+
+1. **Server** and **Folder:** where the checkout lives on that server's host, for example `/opt/apps/shop`. The first deploy creates it. Files git doesn't track (a `.env`, data folders) are left alone on every deploy. One folder of one server holds one checkout: the gate refuses a folder that this app, or another one, already uses on that server. Add the same server again with another folder to run a second copy there, for example `/opt/apps/shop` for production and `/opt/apps/shop-staging` for staging.
+2. **Deploy command:** runs in that folder after the checkout. The default is `docker compose up -d --build --remove-orphans`. For your own script, write `./deploy.sh` (or `bash deploy.sh`). Lines run in order and the deploy stops at the first that fails. `MG_COMMIT`, `MG_BRANCH`, `MG_APP`, `MG_DIR` and `MG_SERVER` are set.
+3. **Deploy on every push** decides whether this entry gets every push to the branch. The others are deployed only when you press **Deploy**, which lets you, for example, auto-deploy staging and deploy production by hand. The **time limit** (default 20 minutes) stops a deploy that hangs.
+4. **Environment variables** (optional): `NAME` / value pairs set for the deploy command only. Build steps see them, and docker compose fills `${NAME}` in the compose file with them (build args included). They are not written to disk, and the log lists only their names. They are added to the app's variables for every server, and one with the same name replaces the shared one here (for example a different `API_URL` on staging and production). Tick **Secret** to hide a value in the panel once saved; leave a saved secret's box empty to keep it. Paste `KEY=value` lines into a name box to add many at once. Names starting with `MG_` or `GIT_`, and `PATH`, `HOME` and `DOCKER_HOST`, are reserved.
+5. **.env file** (optional): written as `.env` in the folder before every deploy, readable only by root. Leave it empty to keep a `.env` you put on the server by hand.
+
+**Copy settings from** starts a new entry with another one's command, `.env` and variables. Secret values are never sent back to the panel, so type those again. **Edit** changes an entry, and **Remove** stops deploying there and clears its history there, leaving its containers and folder in place.
+
+Apps saved by an older version move over on their own: each server gets the app's former folder, command, `.env` and time limit, and its own `.env` and variables stay as they were.
 
 ### Deploy on push
 
@@ -460,10 +470,11 @@ push ─► webhook /hooks/<app> ─┐
 - Each deploy runs in a short-lived container from `ghcr.io/magdyelsayyad/mg-server-gate-runner` (git, ssh, bash, and the docker CLI with compose), with the host's Docker socket and the app's folder mounted at the same path. Relative bind mounts in your compose file point at the right place on the host, and the compose project name is the folder's name, as when you run `docker compose` there yourself.
 - Your command runs **inside that container**, not on the host shell: use the docker CLI, not `systemctl` or host packages.
 - An SSH git server's host key is pinned on first contact. GitHub's and GitLab's published keys are built in.
-- One deploy per app per server at a time. A push that arrives during a deploy runs right after it, and only the newest one waits. **Cancel** stops a running deploy, and the **time limit** (default 20 minutes) stops one that hangs.
-- **History** shows each server's last 10 deploys of the app, with their logs. **Deploy again** on an older commit is a rollback.
+- One deploy per folder at a time: two folders of one app on one server deploy side by side. A push that arrives during a deploy runs right after it, and only the newest one waits. **Cancel** stops a running deploy, and the **time limit** stops one that hangs.
+- **History** shows the last 10 deploys in that folder, with their logs. **Deploy again** on an older commit is a rollback.
 - Failed deploys, automatic deploys, and the first success after a failure are sent through the alert webhook and email (Alerts page).
-- Deleting an app stops deploying it and clears its history. Its containers and folder stay on the servers.
+- Deleting an app stops deploying it and clears its history. Its containers and folders stay on the servers. **Duplicate** copies the repository, access and shared variables, not the servers: add those to the copy in other folders.
+- Keep the core and its agents on the same version. An older agent still deploys, but it runs one deploy of an app at a time even across folders, and shows all of the app's runs in each folder's history.
 
 ## Backup and restore
 

@@ -33,6 +33,9 @@ func (s *Server) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/apps/{id}/check", s.authed(s.postAppCheck))
 	m.HandleFunc("POST /api/apps/{id}/deploy", s.authed(s.postAppDeploy))
 	m.HandleFunc("POST /api/apps/{id}/cancel", s.authed(s.postAppCancel))
+	m.HandleFunc("POST /api/apps/{id}/targets", s.authed(s.postAppTarget))
+	m.HandleFunc("PUT /api/apps/{id}/targets/{target}", s.authed(s.putAppTarget))
+	m.HandleFunc("DELETE /api/apps/{id}/targets/{target}", s.authed(s.deleteAppTarget))
 	m.HandleFunc("POST /hooks/{id}", s.postHook)
 
 	// the gate itself

@@ -23,6 +23,7 @@ import (
 // server's whole record of a deploy, so history survives restarts of the gate.
 const (
 	labelApp      = "mg-server-gate.app"
+	labelTarget   = "mg-server-gate.target" // absent on runs started by older cores
 	labelCommit   = "mg-server-gate.commit"
 	labelBranch   = "mg-server-gate.branch"
 	labelTrigger  = "mg-server-gate.trigger"
@@ -31,18 +32,24 @@ const (
 	labelTimeout  = "mg-server-gate.timeout"  // minutes
 )
 
-// KeepRuns is how many finished deploys of each app a server keeps, logs included.
+// KeepRuns is how many finished deploys of each target a server keeps, logs included.
 const KeepRuns = 10
 
 // DefaultRunnerImage is the image deploys run in: git, ssh and the docker CLI with
 // compose. GATE_RUNNER_IMAGE overrides it.
 const DefaultRunnerImage = "ghcr.io/magdyelsayyad/mg-server-gate-runner:latest"
 
-// BusyError says the app is already deploying on this server.
+// BusyError says the app is already deploying into that folder on this server.
 type BusyError struct{ Run *Run }
 
 func (e *BusyError) Error() string {
-	return "a deploy of this app is already running here (" + e.Run.ID + ")"
+	return "a deploy of this app into this folder is already running here (" + e.Run.ID + ")"
+}
+
+// ofTarget reports whether a runner belongs to target. A run without a target label
+// was started by an older core, which had one target per server: it belongs to all.
+func ofTarget(labels map[string]string, target string) bool {
+	return target == "" || labels[labelTarget] == "" || labels[labelTarget] == target
 }
 
 // Runner starts and tracks deploys on this server.
@@ -77,7 +84,7 @@ func (r *Runner) Start(ctx context.Context, s Spec) (*Run, error) {
 	if err := s.Check(); err != nil {
 		return nil, err
 	}
-	if cur := r.active(ctx, s.App); cur != nil {
+	if cur := r.active(ctx, s.App, s.Target); cur != nil {
 		return nil, &BusyError{Run: cur}
 	}
 	if err := r.ensureImage(ctx); err != nil {
@@ -93,7 +100,7 @@ func (r *Runner) Start(ctx context.Context, s Spec) (*Run, error) {
 	}
 	id := newID()
 	labels := map[string]string{
-		docker.LabelDeploy: id, labelApp: s.App, labelCommit: s.Commit, labelBranch: s.Branch,
+		docker.LabelDeploy: id, labelApp: s.App, labelTarget: s.Target, labelCommit: s.Commit, labelBranch: s.Branch,
 		labelTrigger: s.Trigger, labelUser: s.User, labelTimeout: strconv.Itoa(s.TimeoutMin),
 		labelDeadline: strconv.FormatInt(time.Now().Add(time.Duration(s.TimeoutMin)*time.Minute).Unix(), 10),
 	}
@@ -172,14 +179,14 @@ func active(c docker.Container) bool {
 	return c.State == "running" || c.State == "created" || c.State == "restarting"
 }
 
-// active returns the app's running deploy, if any.
-func (r *Runner) active(ctx context.Context, app string) *Run {
+// active returns the target's running deploy, if any.
+func (r *Runner) active(ctx context.Context, app, target string) *Run {
 	list, err := r.containers(ctx, labelApp, app)
 	if err != nil {
 		return nil
 	}
 	for _, c := range list {
-		if c.Labels[docker.LabelDeploy] != "" && active(c) {
+		if c.Labels[docker.LabelDeploy] != "" && active(c) && ofTarget(c.Labels, target) {
 			if run, err := r.Get(ctx, c.Labels[docker.LabelDeploy]); err == nil {
 				return run
 			}
@@ -219,7 +226,7 @@ func (r *Runner) Get(ctx context.Context, id string) (*Run, error) {
 		return nil, err
 	}
 	l := c.Config.Labels
-	run := &Run{ID: id, App: l[labelApp], Commit: l[labelCommit], Branch: l[labelBranch], Trigger: l[labelTrigger],
+	run := &Run{ID: id, App: l[labelApp], Target: l[labelTarget], Commit: l[labelCommit], Branch: l[labelBranch], Trigger: l[labelTrigger],
 		User: l[labelUser], ExitCode: c.State.ExitCode}
 	run.Started = parseTime(c.State.StartedAt)
 	if run.Started.IsZero() {
@@ -331,8 +338,10 @@ func parseTime(s string) time.Time {
 	return t
 }
 
-// List returns an app's runs on this server, newest first.
-func (r *Runner) List(ctx context.Context, app string) ([]Run, error) {
+// List returns an app's runs on this server, newest first: those of one target when
+// target is set. Runs from before targets (without the label) are left out with
+// noLegacy: the core sets it for every target but the one those runs belong to.
+func (r *Runner) List(ctx context.Context, app, target string, noLegacy bool) ([]Run, error) {
 	list, err := r.containers(ctx, labelApp, app)
 	if err != nil {
 		return nil, err
@@ -340,7 +349,7 @@ func (r *Runner) List(ctx context.Context, app string) ([]Run, error) {
 	out := []Run{}
 	for _, c := range list {
 		id := c.Labels[docker.LabelDeploy]
-		if id == "" {
+		if id == "" || !ofTarget(c.Labels, target) || (noLegacy && c.Labels[labelTarget] == "") {
 			continue
 		}
 		if run, err := r.Get(ctx, id); err == nil {
@@ -382,14 +391,15 @@ func (r *Runner) stop(ctx context.Context, id, why string) error {
 	return r.dc.Kill(ctx, c.ID)
 }
 
-// Remove deletes every runner of an app (the app was deleted on the core).
-func (r *Runner) Remove(ctx context.Context, app string) error {
+// Remove deletes the runners of an app (deleted on the core), or of one of its targets.
+// A target's removal leaves runs without a target label alone: they may be another's.
+func (r *Runner) Remove(ctx context.Context, app, target string) error {
 	list, err := r.containers(ctx, labelApp, app)
 	if err != nil {
 		return err
 	}
 	for _, c := range list {
-		if c.Labels[docker.LabelDeploy] == "" {
+		if c.Labels[docker.LabelDeploy] == "" || (target != "" && c.Labels[labelTarget] != target) {
 			continue
 		}
 		if err := r.dc.ForceRemove(ctx, c.ID); err != nil && !docker.IsNotFound(err) {
@@ -399,7 +409,7 @@ func (r *Runner) Remove(ctx context.Context, app string) error {
 	return nil
 }
 
-// Run enforces time limits and keeps only the newest KeepRuns finished runs per app.
+// Run enforces time limits and keeps only the newest KeepRuns finished runs per target.
 func (r *Runner) Run(ctx context.Context) {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
@@ -431,7 +441,8 @@ func (r *Runner) sweep(ctx context.Context) {
 			continue
 		}
 		if !active(c) {
-			byApp[c.Labels[labelApp]] = append(byApp[c.Labels[labelApp]], c)
+			k := c.Labels[labelApp] + "|" + c.Labels[labelTarget]
+			byApp[k] = append(byApp[k], c)
 		}
 	}
 	for _, runs := range byApp {

@@ -403,34 +403,87 @@ func TestSpecFiles(t *testing.T) {
 	}
 }
 
-func TestEnvFileFor(t *testing.T) {
-	a := &store.App{EnvFile: "A=app\n", Targets: []store.AppTarget{{Server: "s1", EnvFile: "A=s1\n"}, {Server: "s2"}}}
-	for server, want := range map[string]string{"s1": "A=s1\n", "s2": "A=app\n", "gone": "A=app\n"} {
-		if got := EnvFileFor(a, server); got != want {
-			t.Errorf("%s: %q, want %q", server, got, want)
-		}
+// tg is a target of a test app, named after its server.
+func tg(server string, auto bool) store.AppTarget {
+	return store.AppTarget{ID: server, Server: server, Dir: "/opt/apps/" + server, Command: DefaultCommand, TimeoutMin: 5, Auto: auto}
+}
+
+// TestSpecForTarget: each target deploys with its own folder, command, .env, time
+// limit and variables, over the app's shared ones.
+func TestSpecForTarget(t *testing.T) {
+	a := &store.App{ID: "app1abcd", Name: "site", Env: []store.AppEnv{{Name: "A", Value: "app"}, {Name: "B", Value: "app"}},
+		Targets: []store.AppTarget{
+			{ID: "prod1234", Server: "s1", Dir: "/opt/apps/site", Command: "make prod", EnvFile: "X=prod\n", TimeoutMin: 9,
+				Env: []store.AppEnv{{Name: "B", Value: "prod", Secret: true}, {Name: "C", Value: "prod"}}},
+			{ID: "stag1234", Server: "s1", Dir: "/opt/apps/site-staging", Command: "make staging", TimeoutMin: 3},
+		}}
+	s := SpecFor(a, &a.Targets[0], "one", "", "manual", "")
+	if s.Target != "prod1234" || s.Dir != "/opt/apps/site" || s.Command != "make prod" || s.EnvFile != "X=prod\n" || s.TimeoutMin != 9 {
+		t.Errorf("spec of prod: %+v", s)
 	}
-	if s := SpecFor(a, "s1", "one", "", "manual", ""); s.EnvFile != "A=s1\n" {
-		t.Errorf("spec of s1 writes %q", s.EnvFile)
+	if got, want := fmt.Sprint(s.Env), "[{A app} {B prod} {C prod}]"; got != want {
+		t.Errorf("env of prod: %s, want %s", got, want)
+	}
+	s = SpecFor(a, &a.Targets[1], "one", "", "manual", "")
+	if s.Dir != "/opt/apps/site-staging" || s.EnvFile != "" || fmt.Sprint(s.Env) != "[{A app} {B app}]" {
+		t.Errorf("spec of staging: %+v", s)
+	}
+	if got := EnvFor(&store.App{}, &store.AppTarget{}); got != nil {
+		t.Errorf("no variables: %v", got)
+	}
+	// Two targets on one server are told apart by their folder; a lone one is not.
+	if d := SharedDir(a, &a.Targets[1]); d != "/opt/apps/site-staging" {
+		t.Errorf("shared dir %q", d)
+	}
+	b := &store.App{Targets: []store.AppTarget{tg("s1", false), tg("s2", false)}}
+	if d := SharedDir(b, &b.Targets[0]); d != "" {
+		t.Errorf("a lone target named its folder %q", d)
 	}
 }
 
-func TestEnvFor(t *testing.T) {
-	a := &store.App{Env: []store.AppEnv{{Name: "A", Value: "app"}, {Name: "B", Value: "app"}},
-		Targets: []store.AppTarget{{Server: "s1", Env: []store.AppEnv{{Name: "B", Value: "s1", Secret: true}, {Name: "C", Value: "s1"}}}, {Server: "s2"}}}
-	got := fmt.Sprint(EnvFor(a, "s1"))
-	if want := "[{A app} {B s1} {C s1}]"; got != want {
-		t.Errorf("s1: %s, want %s", got, want)
+// TestOfTarget: a run belongs to its own target; one from before targets, to any.
+func TestOfTarget(t *testing.T) {
+	own, legacy := map[string]string{labelTarget: "prod1234"}, map[string]string{}
+	if !ofTarget(own, "prod1234") || ofTarget(own, "stag1234") || !ofTarget(own, "") {
+		t.Error("a labelled run")
 	}
-	if got, want := fmt.Sprint(EnvFor(a, "s2")), "[{A app} {B app}]"; got != want {
-		t.Errorf("s2: %s, want %s", got, want)
+	if !ofTarget(legacy, "prod1234") || !ofTarget(legacy, "") {
+		t.Error("a run from before targets")
 	}
-	if got := EnvFor(&store.App{}, "s1"); got != nil {
-		t.Errorf("no variables: %v", got)
+}
+
+// TestTwoTargetsOnOneServer: two folders of one app on one server deploy side by side,
+// each with its own spec, queue and recorded state.
+func TestTwoTargetsOnOneServer(t *testing.T) {
+	watchEvery = 20 * time.Millisecond
+	repo, _ := fakeGit(t, shaA)
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if s := SpecFor(a, "s1", "one", "", "manual", ""); fmt.Sprint(s.Env) != "[{A app} {B s1} {C s1}]" {
-		t.Errorf("spec: %v", s.Env)
+	prod, stag := tg("local", false), tg("local", false)
+	prod.ID, stag.ID, stag.Dir = "prod1234", "stag1234", "/opt/apps/staging"
+	app := store.App{ID: "two12345", Name: "site", Repo: repo, Branch: "master", Auth: "none", Targets: []store.AppTarget{prod, stag}}
+	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
+	fs := &fakeServers{runs: map[string]*Run{}}
+	m := newTestManager(t, st, fs)
+	if n, err := m.Deploy("two12345", nil, shaA, "manual", "me"); err != nil || n != 2 {
+		t.Fatalf("%d, %v", n, err)
 	}
+	waitFor(t, "both deploys", func() bool { return len(fs.specs()) == 2 })
+	dirs := map[string]string{}
+	for _, s := range fs.specs() {
+		dirs[s.Target] = s.Dir
+	}
+	if dirs["prod1234"] != "/opt/apps/local" || dirs["stag1234"] != "/opt/apps/staging" {
+		t.Fatalf("specs %v", dirs)
+	}
+	fs.finish(StateSucceeded)
+	waitFor(t, "both recorded", func() bool {
+		snap := st.Snapshot()
+		a := snap.App("two12345")
+		return a.Target("prod1234").Deployed == shaA && a.Target("stag1234").Deployed == shaA
+	})
 }
 
 func TestCheckEnv(t *testing.T) {
@@ -590,8 +643,8 @@ func TestManagerWebhookDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "app1abcd", Name: "site", Repo: repo, Branch: "master", Auth: "none",
-		Dir: "/opt/apps/site", Command: DefaultCommand, TimeoutMin: 5, WebhookSecret: "s3cret",
-		Targets: []store.AppTarget{{Server: "local", Auto: true}, {Server: "web2", Auto: false}}}
+		WebhookSecret: "s3cret",
+		Targets:       []store.AppTarget{tg("local", true), tg("web2", false)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	var notes []string
@@ -674,8 +727,8 @@ func TestWebhookReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "app1abcd", Name: "site", Repo: repo, Branch: "master", Auth: "none",
-		Dir: "/opt/apps/site", Command: DefaultCommand, TimeoutMin: 5, WebhookSecret: "s3cret",
-		Targets: []store.AppTarget{{Server: "local", Auto: true}}}
+		WebhookSecret: "s3cret",
+		Targets:       []store.AppTarget{tg("local", true)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	m := newTestManager(t, st, fs)
@@ -720,8 +773,8 @@ func TestWebhookWaitsForTip(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "app1abcd", Name: "site", Repo: repo, Branch: "master", Auth: "none",
-		Dir: "/opt/apps/site", Command: DefaultCommand, TimeoutMin: 5, WebhookSecret: "s3cret",
-		Targets: []store.AppTarget{{Server: "local", Auto: true}}}
+		WebhookSecret: "s3cret",
+		Targets:       []store.AppTarget{tg("local", true)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	m := newTestManager(t, st, fs)
@@ -770,8 +823,8 @@ func TestManagerPoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "poll1234", Name: "api", Repo: srv.URL + "/o/r.git", Branch: "master", Auth: "none",
-		Dir: "/opt/apps/api", Command: DefaultCommand, TimeoutMin: 5, Poll: true, PollMinutes: 1,
-		Targets: []store.AppTarget{{Server: "local", Auto: true}, {Server: "web2"}}}
+		Poll: true, PollMinutes: 1,
+		Targets: []store.AppTarget{tg("local", true), tg("web2", false)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	m := NewManager(context.Background(), st, fs, nil)
@@ -851,8 +904,8 @@ func TestManagerRecoveryNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "rec12345", Name: "api", Repo: repo, Branch: "master", Auth: "none",
-		Dir: "/opt/apps/api", Command: DefaultCommand, TimeoutMin: 5,
-		Targets: []store.AppTarget{{Server: "local", Auto: false}}}
+
+		Targets: []store.AppTarget{tg("local", false)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	var mu sync.Mutex
@@ -927,9 +980,9 @@ func TestWebhookReplayDoesNotRegressHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "rep12345", Name: "site", Repo: repo, Branch: "master", Auth: "none",
-		Dir: "/opt/apps/site", Command: DefaultCommand, TimeoutMin: 5, WebhookSecret: "s3cret",
-		Poll: true, PollMinutes: 1, Head: shaB,
-		Targets: []store.AppTarget{{Server: "local", Auto: true}}}
+		WebhookSecret: "s3cret",
+		Poll:          true, PollMinutes: 1, Head: shaB,
+		Targets: []store.AppTarget{tg("local", true)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	m := newTestManager(t, st, fs)
@@ -961,15 +1014,15 @@ func TestWebhookReplayDoesNotRegressHead(t *testing.T) {
 
 func TestDropServerClearsQueue(t *testing.T) {
 	m := NewManager(context.Background(), nil, nil, nil)
-	m.jobs[key("app1", "srv1")] = &job{next: &request{Commit: shaA}}
-	m.jobs[key("app2", "srv1")] = &job{next: &request{Commit: shaB}}
-	m.jobs[key("app1", "srv2")] = &job{next: &request{Commit: shaA}}
+	m.jobs[key("app1", "t1")] = &job{server: "srv1", next: &request{Commit: shaA}}
+	m.jobs[key("app2", "t2")] = &job{server: "srv1", next: &request{Commit: shaB}}
+	m.jobs[key("app1", "t3")] = &job{server: "srv2", next: &request{Commit: shaA}}
 
 	m.DropServer("srv1")
-	if m.Queued("app1", "srv1") != "" || m.Queued("app2", "srv1") != "" {
+	if m.Queued("app1", "t1") != "" || m.Queued("app2", "t2") != "" {
 		t.Fatal("queued deploys for removed server were not cleared")
 	}
-	if m.Queued("app1", "srv2") != shaA {
+	if m.Queued("app1", "t3") != shaA {
 		t.Fatal("queued deploy for another server was affected")
 	}
 }
@@ -984,8 +1037,8 @@ func TestManualDeployKeepsPolledCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := store.App{ID: "man12345", Name: "api", Repo: repo, Branch: "master", Auth: "none",
-		Dir: "/opt/apps/api", Command: DefaultCommand, TimeoutMin: 5, Poll: true, PollMinutes: 1,
-		Targets: []store.AppTarget{{Server: "prod", Auto: true}, {Server: "staging"}}}
+		Poll: true, PollMinutes: 1,
+		Targets: []store.AppTarget{tg("prod", true), tg("staging", false)}}
 	_ = st.Update(func(s *store.State) error { s.Apps = []store.App{app}; return nil })
 	fs := &fakeServers{runs: map[string]*Run{}}
 	m := newTestManager(t, st, fs)

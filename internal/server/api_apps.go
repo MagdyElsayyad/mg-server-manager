@@ -120,11 +120,7 @@ type appView struct {
 	KeyPub        string       `json:"keyPub,omitempty"`
 	HasToken      bool         `json:"hasToken,omitempty"`
 	KnownHosts    string       `json:"knownHosts,omitempty"`
-	Dir           string       `json:"dir"`
-	Command       string       `json:"command"`
-	EnvFile       string       `json:"envFile,omitempty"`
-	Env           []envView    `json:"env"`
-	TimeoutMin    int          `json:"timeoutMin"`
+	Env           []envView    `json:"env"` // shared by every target
 	WebhookPath   string       `json:"webhookPath"`
 	WebhookSecret string       `json:"webhookSecret"`
 	Poll          bool         `json:"poll"`
@@ -160,12 +156,11 @@ func envViews(list []store.AppEnv) []envView {
 
 func (s *Server) appView(snap *store.State, a store.App) appView {
 	v := appView{ID: a.ID, Name: a.Name, Repo: a.Repo, Branch: a.Branch, Auth: a.Auth, KeyPub: a.KeyPub,
-		HasToken: a.Token != "", KnownHosts: a.KnownHosts, Dir: a.Dir, Command: a.Command, EnvFile: a.EnvFile,
-		TimeoutMin: a.TimeoutMin, WebhookPath: "/hooks/" + a.ID, WebhookSecret: a.WebhookSecret, Poll: a.Poll,
-		PollMinutes: a.PollMinutes, Head: a.Head, HeadSeen: a.HeadSeen, PollError: a.PollError, Polled: a.Polled,
+		HasToken: a.Token != "", KnownHosts: a.KnownHosts, WebhookPath: "/hooks/" + a.ID, WebhookSecret: a.WebhookSecret,
+		Poll: a.Poll, PollMinutes: a.PollMinutes, Head: a.Head, HeadSeen: a.HeadSeen, PollError: a.PollError, Polled: a.Polled,
 		Created: a.Created, Updated: a.Updated, Targets: []targetView{}, Env: envViews(a.Env)}
 	for _, t := range a.Targets {
-		tv := targetView{AppTarget: t, Env: envViews(t.Env), Queued: s.apps.Queued(a.ID, t.Server)}
+		tv := targetView{AppTarget: t, Env: envViews(t.Env), Queued: s.apps.Queued(a.ID, t.ID)}
 		tv.AppTarget.Env = nil
 		if t.Server == fleet.LocalID {
 			tv.Name = "This server (core)"
@@ -207,26 +202,28 @@ type appInput struct {
 	Branch          string     `json:"branch"`
 	Auth            string     `json:"auth"`
 	Token           string     `json:"token"` // empty keeps the saved token
-	Dir             string     `json:"dir"`
-	Command         string     `json:"command"`
-	EnvFile         string     `json:"envFile"`
-	Env             []envInput `json:"env"`
-	TimeoutMin      int        `json:"timeoutMin"`
+	Env             []envInput `json:"env"`   // shared by every target
 	Poll            bool       `json:"poll"`
 	PollMinutes     int        `json:"pollMinutes"`
 	ClearKnownHosts bool       `json:"clearKnownHosts"`
 	// CopyFrom, on a new app, names the app it duplicates: what the panel never gets
 	// back (the token, secret values, the deploy key) is taken from that app.
-	CopyFrom string        `json:"copyFrom"`
-	Targets  []targetInput `json:"targets"`
+	CopyFrom string `json:"copyFrom"`
 }
 
+// targetInput is one place the app runs: a folder on a server, and how to deploy there.
 type targetInput struct {
-	Server  string     `json:"server"`
-	Auto    bool       `json:"auto"`
-	Env     []envInput `json:"env"`     // this server's own variables
-	EnvFile string     `json:"envFile"` // this server's own .env; empty uses the app's
+	Server     string     `json:"server"`
+	Dir        string     `json:"dir"`
+	Command    string     `json:"command"`
+	EnvFile    string     `json:"envFile"`
+	Env        []envInput `json:"env"` // added to the app's shared variables
+	TimeoutMin int        `json:"timeoutMin"`
+	Auto       bool       `json:"auto"`
 }
+
+// maxTargets is how many servers and folders one app can deploy to.
+const maxTargets = 50
 
 type envInput struct {
 	Name   string `json:"name"`
@@ -301,28 +298,8 @@ func (in *appInput) check(snap *store.State, self string) error {
 	if len(in.Token) > 1024 || strings.ContainsAny(in.Token, " \t\r\n") {
 		return errors.New("the token is not valid")
 	}
-	in.Dir = strings.TrimSpace(in.Dir)
-	if err := deploy.CheckDir(in.Dir); err != nil {
-		return err
-	}
-	in.Command = strings.TrimSpace(strings.ReplaceAll(in.Command, "\r\n", "\n"))
-	if in.Command == "" {
-		in.Command = deploy.DefaultCommand
-	}
-	if len(in.Command) > 16<<10 {
-		return errors.New("the deploy command can be at most 16 KB")
-	}
-	if len(in.EnvFile) > 64<<10 {
-		return errors.New("the .env file can be at most 64 KB")
-	}
 	if err := checkEnv(in.Env); err != nil {
 		return err
-	}
-	if in.TimeoutMin == 0 {
-		in.TimeoutMin = deploy.DefaultTimeout
-	}
-	if in.TimeoutMin < 1 || in.TimeoutMin > deploy.MaxTimeout {
-		return fmt.Errorf("the time limit must be 1 to %d minutes", deploy.MaxTimeout)
 	}
 	if in.PollMinutes == 0 {
 		in.PollMinutes = 2
@@ -330,46 +307,24 @@ func (in *appInput) check(snap *store.State, self string) error {
 	if in.PollMinutes < 1 || in.PollMinutes > 1440 {
 		return errors.New("check for new commits every 1 to 1440 minutes")
 	}
-	seen := map[string]bool{}
-	for _, t := range in.Targets {
-		if len(t.EnvFile) > 64<<10 {
-			return fmt.Errorf("the .env file of %s can be at most 64 KB", serverName(snap, t.Server))
-		}
-		if seen[t.Server] {
-			return errors.New("a server is listed twice")
-		}
-		seen[t.Server] = true
-		if t.Server != fleet.LocalID && snap.Server(t.Server) == nil {
-			return fmt.Errorf("server %q does not exist", t.Server)
-		}
-		if err := checkEnv(t.Env); err != nil {
-			return fmt.Errorf("variables of %s: %w", serverName(snap, t.Server), err)
-		}
-	}
-	// Two apps in one folder of one server would overwrite each other.
-	for _, o := range snap.Apps {
-		if o.ID == self || o.Dir != in.Dir {
-			continue
-		}
-		for _, t := range o.Targets {
-			if seen[t.Server] {
-				return fmt.Errorf("the app %s already lives in %s on one of these servers: give this one another folder", o.Name, in.Dir)
-			}
-		}
-	}
 	return nil
 }
 
-// apply copies the input onto a, keeping what each server already deployed.
+// apply copies the input onto a. Its targets are changed on their own (see targetInput).
 func (in *appInput) apply(a *store.App) error {
 	// A saved token is for the git host it was entered for: another host needs a new one.
 	if a.Repo != "" && !sameGitHost(a.Repo, in.Repo) {
 		a.Token = ""
 	}
 	a.Name, a.Repo, a.Branch, a.Auth = in.Name, in.Repo, in.Branch, in.Auth
-	a.Dir, a.Command, a.EnvFile, a.TimeoutMin = in.Dir, in.Command, in.EnvFile, in.TimeoutMin
 	a.Poll, a.PollMinutes = in.Poll, in.PollMinutes
 	a.Env = applyEnv(a.Env, in.Env)
+	// What one deploy gets, the shared variables and a target's own together, must fit.
+	for i := range a.Targets {
+		if err := checkMerged(a, &a.Targets[i]); err != nil {
+			return err
+		}
+	}
 	if in.Token != "" {
 		a.Token = in.Token
 	}
@@ -388,23 +343,69 @@ func (in *appInput) apply(a *store.App) error {
 	if in.ClearKnownHosts {
 		a.KnownHosts = ""
 	}
-	targets := make([]store.AppTarget, 0, len(in.Targets))
-	for _, t := range in.Targets {
-		nt := store.AppTarget{Server: t.Server}
-		if old := a.Target(t.Server); old != nil {
-			nt = *old
-		}
-		nt.Auto, nt.EnvFile = t.Auto, t.EnvFile
-		nt.Env = applyEnv(nt.Env, t.Env)
-		// What one deploy gets, the app's and the server's together, must fit too.
-		if err := deploy.CheckEnv(deploy.MergeEnv(deploy.EnvVars(a.Env), deploy.EnvVars(nt.Env))); err != nil {
-			return fmt.Errorf("with this server's own variables: %w", err)
-		}
-		targets = append(targets, nt)
-	}
-	a.Targets = targets
 	a.Updated = time.Now()
 	return nil
+}
+
+func checkMerged(a *store.App, t *store.AppTarget) error {
+	if err := deploy.CheckEnv(deploy.EnvFor(a, t)); err != nil {
+		return fmt.Errorf("the shared variables with those of %s: %w", t.Dir, err)
+	}
+	return nil
+}
+
+// check tidies and validates a target of the app appID; self is the target's own ID
+// when it is changed, "" when it is added.
+func (in *targetInput) check(snap *store.State, appID, self string) error {
+	if in.Server != fleet.LocalID && snap.Server(in.Server) == nil {
+		return errors.New("choose a server")
+	}
+	in.Dir = strings.TrimSpace(in.Dir)
+	if err := deploy.CheckDir(in.Dir); err != nil {
+		return err
+	}
+	in.Command = strings.TrimSpace(strings.ReplaceAll(in.Command, "\r\n", "\n"))
+	if in.Command == "" {
+		in.Command = deploy.DefaultCommand
+	}
+	if len(in.Command) > 16<<10 {
+		return errors.New("the deploy command can be at most 16 KB")
+	}
+	in.EnvFile = strings.ReplaceAll(in.EnvFile, "\r\n", "\n")
+	if len(in.EnvFile) > 64<<10 {
+		return errors.New("the .env file can be at most 64 KB")
+	}
+	if err := checkEnv(in.Env); err != nil {
+		return err
+	}
+	if in.TimeoutMin == 0 {
+		in.TimeoutMin = deploy.DefaultTimeout
+	}
+	if in.TimeoutMin < 1 || in.TimeoutMin > deploy.MaxTimeout {
+		return fmt.Errorf("the time limit must be 1 to %d minutes", deploy.MaxTimeout)
+	}
+	// One folder of one server holds one checkout: two targets there, of this app or
+	// another, would overwrite each other. The same server in another folder is fine.
+	for _, o := range snap.Apps {
+		for _, t := range o.Targets {
+			if t.ID == self || t.Server != in.Server || t.Dir != in.Dir {
+				continue
+			}
+			if o.ID == appID {
+				return fmt.Errorf("this app is already deployed to %s on %s: choose another folder", in.Dir, serverName(snap, in.Server))
+			}
+			return fmt.Errorf("the app %s already lives in %s on %s: choose another folder", o.Name, in.Dir, serverName(snap, in.Server))
+		}
+	}
+	return nil
+}
+
+// apply copies the input onto t, keeping what it already deployed.
+func (in *targetInput) apply(a *store.App, t *store.AppTarget) error {
+	t.Server, t.Dir, t.Command, t.EnvFile = in.Server, in.Dir, in.Command, in.EnvFile
+	t.TimeoutMin, t.Auto = in.TimeoutMin, in.Auto
+	t.Env = applyEnv(t.Env, in.Env)
+	return checkMerged(a, t)
 }
 
 func newAppID() string {
@@ -468,9 +469,10 @@ func sameGitHost(a, b string) bool {
 }
 
 // seedCopy gives a new app the saved secrets of src, so that apply keeps those the
-// panel sent back empty. Deploy history and the webhook secret are not copied. The
-// deploy key is kept only for the same repository: a git host takes a key only once.
-// The token goes only to the git host it was saved for.
+// panel sent back empty. Deploy history, the webhook secret and the targets are not
+// copied: a copy in the same folders would overwrite the original. The deploy key is
+// kept only for the same repository: a git host takes a key only once. The token goes
+// only to the git host it was saved for.
 func seedCopy(a, src *store.App, repo string) {
 	if sameGitHost(src.Repo, repo) {
 		a.Token = src.Token
@@ -478,9 +480,6 @@ func seedCopy(a, src *store.App, repo string) {
 	a.Env = slices.Clone(src.Env)
 	if src.Repo == repo {
 		a.KeyPriv, a.KeyPub, a.KnownHosts = src.KeyPriv, src.KeyPub, src.KnownHosts
-	}
-	for _, t := range src.Targets {
-		a.Targets = append(a.Targets, store.AppTarget{Server: t.Server, Env: slices.Clone(t.Env)})
 	}
 }
 
@@ -491,7 +490,6 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request, u store.User) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var dropped []string
 	if err := s.st.Update(func(st *store.State) error {
 		a := st.App(id)
 		if a == nil {
@@ -500,7 +498,6 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request, u store.User) {
 		if err := in.check(st, id); err != nil {
 			return err
 		}
-		before := a.Targets
 		repoChanged := a.Repo != in.Repo || a.Branch != in.Branch
 		if err := in.apply(a); err != nil {
 			return err
@@ -508,18 +505,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request, u store.User) {
 		if repoChanged {
 			a.Head, a.HeadSeen, a.PollError = "", time.Time{}, ""
 		}
-		for _, t := range before {
-			if a.Target(t.Server) == nil {
-				dropped = append(dropped, t.Server)
-			}
-		}
 		return nil
 	}); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	log.Printf("deploy: %s changed the app %s", u.Name, in.Name)
-	s.apps.Forget(id, dropped)
 	s.checkLater(id)
 	snap := s.st.Snapshot()
 	writeJSON(w, http.StatusOK, s.appView(&snap, *snap.App(id)))
@@ -540,13 +531,126 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request, u store.User)
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	var servers []string
-	for _, t := range gone.Targets {
-		servers = append(servers, t.Server)
-	}
-	s.apps.Forget(id, servers)
+	s.apps.Forget(id, goneTargets(gone.Targets), true)
 	log.Printf("deploy: %s removed the app %s", u.Name, gone.Name)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func goneTargets(list []store.AppTarget) []deploy.Gone {
+	out := make([]deploy.Gone, len(list))
+	for i, t := range list {
+		out[i] = deploy.Gone{ID: t.ID, Server: t.Server}
+	}
+	return out
+}
+
+// ---- the app's targets: one folder on one server each ---------------------------------
+
+func (s *Server) postAppTarget(w http.ResponseWriter, r *http.Request, u store.User) {
+	id := r.PathValue("id")
+	var in targetInput
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var name string
+	if err := s.st.Update(func(st *store.State) error {
+		a := st.App(id)
+		if a == nil {
+			return errors.New("app not found")
+		}
+		if len(a.Targets) >= maxTargets {
+			return fmt.Errorf("an app can deploy to at most %d servers and folders", maxTargets)
+		}
+		if err := in.check(st, id, ""); err != nil {
+			return err
+		}
+		t := store.AppTarget{ID: st.NewTargetID()}
+		if err := in.apply(a, &t); err != nil {
+			return err
+		}
+		a.Targets = append(a.Targets, t)
+		a.Updated, name = time.Now(), a.Name
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	snap := s.st.Snapshot()
+	log.Printf("deploy: %s added %s on %s to the app %s", u.Name, in.Dir, serverName(&snap, in.Server), name)
+	writeJSON(w, http.StatusCreated, s.appView(&snap, *snap.App(id)))
+}
+
+func (s *Server) putAppTarget(w http.ResponseWriter, r *http.Request, u store.User) {
+	id, tid := r.PathValue("id"), r.PathValue("target")
+	var in targetInput
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var moved *deploy.Gone // the target left its server: its runs there are forgotten
+	var name string
+	if err := s.st.Update(func(st *store.State) error {
+		a := st.App(id)
+		if a == nil {
+			return errors.New("app not found")
+		}
+		t := a.Target(tid)
+		if t == nil {
+			return errors.New("this server is no longer part of the app")
+		}
+		if err := in.check(st, id, tid); err != nil {
+			return err
+		}
+		if t.Server != in.Server {
+			if t.Last != nil && !deploy.Finished(t.Last.State) {
+				return errors.New("wait for the running deploy to end before moving it to another server")
+			}
+			moved = &deploy.Gone{ID: t.ID, Server: t.Server}
+			t.Deployed, t.At, t.Last = "", time.Time{}, nil
+		}
+		if err := in.apply(a, t); err != nil {
+			return err
+		}
+		a.Updated, name = time.Now(), a.Name
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if moved != nil {
+		s.apps.Forget(id, []deploy.Gone{*moved}, false)
+	}
+	snap := s.st.Snapshot()
+	log.Printf("deploy: %s changed %s on %s of the app %s", u.Name, in.Dir, serverName(&snap, in.Server), name)
+	writeJSON(w, http.StatusOK, s.appView(&snap, *snap.App(id)))
+}
+
+func (s *Server) deleteAppTarget(w http.ResponseWriter, r *http.Request, u store.User) {
+	id, tid := r.PathValue("id"), r.PathValue("target")
+	var gone store.AppTarget
+	var name string
+	if err := s.st.Update(func(st *store.State) error {
+		a := st.App(id)
+		if a == nil {
+			return errors.New("app not found")
+		}
+		t := a.Target(tid)
+		if t == nil {
+			return errors.New("this server is no longer part of the app")
+		}
+		gone, name = *t, a.Name
+		a.Targets = slices.DeleteFunc(a.Targets, func(x store.AppTarget) bool { return x.ID == tid })
+		a.Updated = time.Now()
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.apps.Forget(id, goneTargets([]store.AppTarget{gone}), false)
+	snap := s.st.Snapshot()
+	log.Printf("deploy: %s removed %s on %s from the app %s", u.Name, gone.Dir, serverName(&snap, gone.Server), name)
+	writeJSON(w, http.StatusOK, s.appView(&snap, *snap.App(id)))
 }
 
 // postAppKey replaces the deploy key: the old one stops working once removed from the repository.
@@ -616,12 +720,27 @@ var commitRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
 func (s *Server) postAppDeploy(w http.ResponseWriter, r *http.Request, u store.User) {
 	var in struct {
-		Servers []string `json:"servers"`
+		Targets []string `json:"targets"` // empty: all of them
+		Servers []string `json:"servers"` // before targets: every target on these servers
 		Commit  string   `json:"commit"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if len(in.Targets) == 0 && len(in.Servers) > 0 {
+		snap := s.st.Snapshot()
+		if a := snap.App(r.PathValue("id")); a != nil {
+			for _, t := range a.Targets {
+				if slices.Contains(in.Servers, t.Server) {
+					in.Targets = append(in.Targets, t.ID)
+				}
+			}
+		}
+		if len(in.Targets) == 0 {
+			writeErr(w, http.StatusBadRequest, "the app does not deploy to these servers")
+			return
+		}
 	}
 	in.Commit = strings.ToLower(strings.TrimSpace(in.Commit))
 	trigger := "manual"
@@ -632,7 +751,7 @@ func (s *Server) postAppDeploy(w http.ResponseWriter, r *http.Request, u store.U
 		}
 		trigger = "redeploy"
 	}
-	n, err := s.apps.Deploy(r.PathValue("id"), in.Servers, in.Commit, trigger, u.Name)
+	n, err := s.apps.Deploy(r.PathValue("id"), in.Targets, in.Commit, trigger, u.Name)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -642,13 +761,25 @@ func (s *Server) postAppDeploy(w http.ResponseWriter, r *http.Request, u store.U
 
 func (s *Server) postAppCancel(w http.ResponseWriter, r *http.Request, _ store.User) {
 	var in struct {
-		Server string `json:"server"`
+		Target string `json:"target"`
+		Server string `json:"server"` // before targets: the app's only target on this server
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.apps.Cancel(r.Context(), r.PathValue("id"), in.Server); err != nil {
+	if in.Target == "" && in.Server != "" {
+		snap := s.st.Snapshot()
+		if a := snap.App(r.PathValue("id")); a != nil {
+			for _, t := range a.Targets {
+				if t.Server == in.Server && t.Last != nil && !deploy.Finished(t.Last.State) {
+					in.Target = t.ID
+					break
+				}
+			}
+		}
+	}
+	if err := s.apps.Cancel(r.Context(), r.PathValue("id"), in.Target); err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}

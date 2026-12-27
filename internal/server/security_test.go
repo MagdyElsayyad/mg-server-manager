@@ -216,7 +216,7 @@ func between(s, a, b string) string {
 
 // A saved access token follows its git host only: a changed URL can't send it elsewhere.
 func TestTokenStaysWithItsHost(t *testing.T) {
-	in := appInput{Name: "a", Repo: "https://github.com/o/r.git", Branch: "main", Auth: "token", Token: "t1", Dir: "/opt/apps/a"}
+	in := appInput{Name: "a", Repo: "https://github.com/o/r.git", Branch: "main", Auth: "token", Token: "t1"}
 	var a store.App
 	if err := in.apply(&a); err != nil {
 		t.Fatal(err)

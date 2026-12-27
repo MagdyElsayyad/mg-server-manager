@@ -14,8 +14,9 @@ import (
 // Spec is one deploy, as the core sends it to a server. It carries the credentials:
 // a server keeps nothing of an app between deploys.
 type Spec struct {
-	App        string   `json:"app"`  // app ID
-	Name       string   `json:"name"` // app name, for logs
+	App        string   `json:"app"`              // app ID
+	Target     string   `json:"target,omitempty"` // the app's target: one folder on this server
+	Name       string   `json:"name"`             // app name, for logs
 	Server     string   `json:"server,omitempty"`
 	Repo       string   `json:"repo"`
 	Branch     string   `json:"branch"`
@@ -93,6 +94,7 @@ const (
 type Run struct {
 	ID       string    `json:"id"`
 	App      string    `json:"app"`
+	Target   string    `json:"target,omitempty"`
 	Commit   string    `json:"commit,omitempty"`
 	Branch   string    `json:"branch,omitempty"`
 	Trigger  string    `json:"trigger,omitempty"`
@@ -150,6 +152,9 @@ func CheckDir(d string) error {
 func (s *Spec) Check() error {
 	if !idRe.MatchString(s.App) {
 		return errors.New("invalid app id")
+	}
+	if s.Target != "" && !idRe.MatchString(s.Target) {
+		return errors.New("invalid target id")
 	}
 	rem, err := ParseRemote(s.Repo)
 	if err != nil {
@@ -289,14 +294,14 @@ const CommitPrefix = "==> Commit "
 func (s *Spec) Files() ([]byte, error) {
 	r, _ := ParseRemote(s.Repo)
 	vars := map[string]string{
-		"MG_APP": s.App, "MG_NAME": s.Name, "MG_SERVER": s.Server, "MG_REPO": s.Repo, "MG_BRANCH": s.Branch,
+		"MG_APP": s.App, "MG_TARGET": s.Target, "MG_NAME": s.Name, "MG_SERVER": s.Server, "MG_REPO": s.Repo, "MG_BRANCH": s.Branch,
 		"MG_COMMIT": s.Commit, "MG_AUTH": s.Auth, "MG_DIR": s.Dir, "MG_TRIGGER": s.Trigger,
 	}
 	if s.Auth == "token" {
 		vars["MG_TOKEN_PREFIX"] = r.httpPrefix()
 	}
 	var v strings.Builder
-	for _, k := range []string{"MG_APP", "MG_NAME", "MG_SERVER", "MG_REPO", "MG_BRANCH", "MG_COMMIT", "MG_AUTH",
+	for _, k := range []string{"MG_APP", "MG_TARGET", "MG_NAME", "MG_SERVER", "MG_REPO", "MG_BRANCH", "MG_COMMIT", "MG_AUTH",
 		"MG_DIR", "MG_TRIGGER", "MG_TOKEN_PREFIX"} {
 		fmt.Fprintf(&v, "%s=%s\nexport %s\n", k, shellQuote(vars[k]), k)
 	}

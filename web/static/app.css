@@ -282,6 +282,22 @@ dialog.drawer .panel { height: 100%; background: var(--surface); border-left: 1p
 .panel-body { padding: 18px; overflow: auto; flex: 1; display: grid; gap: 16px; align-content: start; }
 dialog.modal .panel { width: min(460px, 92vw); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 20px; display: grid; gap: 12px; }
 dialog.modal p { margin: 0; color: var(--text-2); }
+/* A form too long for a plain modal: the body scrolls between a fixed title and buttons. */
+dialog.modal.wide .panel { width: min(720px, 94vw); max-height: 90vh; padding: 0; gap: 0; grid-template-rows: auto 1fr auto; }
+dialog.modal.wide .panel > h2 { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+dialog.modal.wide .modal-body { padding: 16px 20px; overflow: auto; display: grid; gap: 14px; align-content: start; }
+dialog.modal.wide .modal-foot { padding: 12px 20px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
+.form-row.where { grid-template-columns: minmax(160px, 1fr) 2fr; }
+@media (max-width: 560px) { .form-row.where { grid-template-columns: 1fr; } }
+
+/* ---- one app's page ----------------------------------------------------------- */
+.back { color: var(--text-2); font-size: 13px; }
+.back:hover { color: var(--text); text-decoration: none; }
+.app-title { display: grid; gap: 2px; }
+.app-title .sub { overflow-wrap: anywhere; }
+.targets td:first-child { min-width: 200px; }
+.targets .dir { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
 
 .toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 100; }
 .toast {
@@ -290,6 +306,15 @@ dialog.modal p { margin: 0; color: var(--text-2); }
 }
 .toast::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-top: 6px; flex: none; }
 .toast.error::before { background: var(--critical); }
+.toast-body { display: grid; gap: 4px; justify-items: start; }
+.btn.sm { height: 26px; padding: 0 8px; font-size: 12.5px; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn:hover { text-decoration: none; }
+.btn.ghost:hover { background: var(--hover); }
+.btn svg { width: 15px; height: 15px; }
+.docs-link { color: var(--text-2); }
+.toast .docs-link { margin-left: -8px; }
+.form-actions .spacer { flex: 1; }
 
 /* ---- auth ---------------------------------------------------------------------- */
 .auth { min-height: 100%; display: grid; place-items: center; padding: 24px; }
