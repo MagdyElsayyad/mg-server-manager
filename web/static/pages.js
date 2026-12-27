@@ -261,13 +261,49 @@ function targetText(d) {
   return `${d.targetHost}:${d.targetPort}`;
 }
 
+function siteTargetText(t) {
+  if (t.kind === "files") return `files in ${t.to}`;
+  if (t.kind === "redirect") return `redirects to ${t.to.replace(/\$\{?request_uri\}?$/, "")}`;
+  return t.via?.length ? t.via.join(", ") : t.to.replace(/^http:\/\//, "");
+}
+
+// The websites nginx already serves from configs the gate does not own.
+function sitesCard(sites) {
+  const name = (s, n) => /^[a-z0-9.-]+$/.test(n) && !n.startsWith(".")
+    ? h("a", { href: `${s.https ? "https" : "http"}://${n}`, target: "_blank", rel: "noopener noreferrer" }, n) : n;
+  return h("div", { class: "card table-wrap" },
+    h("div", { class: "card-head" }, h("h2", {}, "Other sites on this server's nginx"), h("span", { class: "sub" }, "view only")),
+    h("p", { class: "muted small" }, "These were set up outside the gate, which never changes them. To change one, edit its file on the server."),
+    h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Domain"), h("th", {}, "Goes to"), h("th", {}, "Status"), h("th", {}, "Config file"))),
+      h("tbody", {}, sites.map(s => h("tr", {},
+        h("td", {}, h("div", { class: "cell-main" }, name(s, s.names[0])),
+          s.names.length > 1 ? h("div", { class: "cell-sub" }, s.names.slice(1).join(", ")) : null),
+        h("td", {}, s.targets.length ? s.targets.map(t => h("div", {}, h("span", { class: "mono" }, siteTargetText(t)),
+          t.path !== "/" ? h("span", { class: "muted small" }, ` for ${t.path}`) : null)) : h("span", { class: "muted" }, "–")),
+        h("td", {}, s.https ? badge("good", "HTTPS") : badge("idle", "HTTP only")),
+        h("td", {}, h("span", { class: "mono small" }, s.file)))))));
+}
+
 export function domains(root) {
   let data = { domains: [] };
+  const others = h("div", {});
   const body = h("div", {});
   const banner = h("div", {});
   root.append(h("div", { class: "page" },
     pageHead("Domains", "Connect a domain to a container or internal port", h("button", { class: "primary", type: "button", onclick: () => editDomain(null, load) }, icon("plus"), "Add domain")),
-    banner, body));
+    banner, body, others));
+
+  async function loadSites() {
+    try {
+      const { sites } = await node.get("/nginx/sites");
+      others.replaceChildren(sites.length ? sitesCard(sites) : "");
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status === 401) throw e;
+      // 404 is an agent from before this list. Without nginx there is nothing to list.
+      others.replaceChildren(e.status === 404 ? "" : h("p", { class: "muted small" }, `Could not read the other sites on this server's nginx: ${e.message}`));
+    }
+  }
 
   async function load() {
     data = await node.get("/domains");
@@ -334,7 +370,8 @@ export function domains(root) {
     if (!stopped) timer = setTimeout(refresh, pending ? 3000 : 20000);
   }
   refresh();
-  return () => { stopped = true; clearTimeout(timer); };
+  const stopSites = poll(loadSites, 60000);
+  return () => { stopped = true; clearTimeout(timer); stopSites(); };
 }
 
 async function editDomain(d, done) {

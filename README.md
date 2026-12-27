@@ -289,7 +289,7 @@ sudo docker exec <nginx container> nginx -t
 - Make sure `GATE_NGINX_CONTAINER` in the gate's `.env` matches the container's name. If you changed it, run `sudo docker compose up -d` in the gate's folder.
 - Press **Test** on the Nginx page and read nginx's error. The usual causes are a mistyped mount path, or an `include` placed outside `http { }`.
 
-You don't add networks to your nginx's compose file. On start, the gate joins nginx to its own network so that Let's Encrypt challenges reach it, and it connects nginx to each target container's network when you add a domain. Those connections aren't in your compose file, so recreating nginx loses them. The gate checks nginx's container every 15 seconds and makes them again when it sees a new one. Any server blocks you already have stay as they are. Don't serve the same domain from both: when you add a domain, the gate warns you if one of your own configs already serves it.
+You don't add networks to your nginx's compose file. On start, the gate joins nginx to its own network so that Let's Encrypt challenges reach it, and it connects nginx to each target container's network when you add a domain. Those connections aren't in your compose file, so recreating nginx loses them. The gate checks nginx's container every 15 seconds and makes them again when it sees a new one. Any server blocks you already have stay as they are. Don't serve the same domain from both: when you add a domain, the gate warns you if one of your own configs already serves it. The Domains page lists the sites from your own configs too, view only.
 
 ## Give the gate its own address
 

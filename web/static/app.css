@@ -120,6 +120,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 .dot.warning { background: var(--warning); }
 main { padding: 24px 28px 64px; min-width: 0; }
 .page { max-width: 1280px; margin: 0 auto; display: grid; gap: 20px; }
+.page > * { min-width: 0; } /* wide tables scroll inside their card, not the page */
 .page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 34px; }
 .page-head .sub { color: var(--text-2); }
 .page-head .spacer { flex: 1; }

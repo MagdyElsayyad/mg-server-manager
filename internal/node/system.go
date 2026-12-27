@@ -13,6 +13,7 @@ import (
 	"servergate/internal/docker"
 	"servergate/internal/httpx"
 	"servergate/internal/metrics"
+	"servergate/internal/nginx"
 	"servergate/internal/store"
 )
 
@@ -118,6 +119,21 @@ func (s *Node) getNginxConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(out))
+}
+
+// getNginxSites lists the websites in nginx's own configs, which the gate only shows.
+func (s *Node) getNginxSites(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	sites, err := s.ng.Sites(ctx)
+	if err != nil {
+		httpx.WriteFail(w, err)
+		return
+	}
+	if sites == nil {
+		sites = []nginx.Site{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"sites": sites})
 }
 
 func (s *Node) getNginxLogs(w http.ResponseWriter, r *http.Request) {

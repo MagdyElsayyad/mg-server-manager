@@ -102,6 +102,7 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /nginx/reload", s.postNginxReload)
 	m.HandleFunc("GET /nginx/config", s.getNginxConfig)
 	m.HandleFunc("GET /nginx/logs", s.getNginxLogs)
+	m.HandleFunc("GET /nginx/sites", s.getNginxSites)
 
 	// alerts
 	m.HandleFunc("GET /alerts", s.getAlerts)
