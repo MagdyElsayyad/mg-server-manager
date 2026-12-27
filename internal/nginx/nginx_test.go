@@ -89,9 +89,34 @@ func TestParseResolvConfAndHostNetwork(t *testing.T) {
 
 	m := New(&config.Config{NginxCertDir: "/etc/nginx/gate-certs", GateUpstream: "127.0.0.1:7070"}, nil)
 	d := store.Domain{Names: []string{"app.example.com"}, TargetKind: "host", TargetPort: 8080, Enabled: true}
-	vhost := m.render(d, "http://127.0.0.1:8080", false, "")
+	vhost := m.render(d, "http://127.0.0.1:8080", false, "", true)
 	if strings.Contains(vhost, "127.0.0.11") {
 		t.Fatalf("host-network vhost still contains 127.0.0.11:\n%s", vhost)
+	}
+}
+
+// TestHTTP2DirectiveNeedsNewNginx: an nginx before 1.25.1 rejects its whole
+// configuration over `http2 on;`, which would block every domain with a certificate.
+func TestHTTP2DirectiveNeedsNewNginx(t *testing.T) {
+	m := New(&config.Config{NginxCertDir: "/etc/nginx/gate-certs", GateUpstream: "127.0.0.1:7070"}, nil)
+	d := store.Domain{Names: []string{"app.example.com"}, TargetKind: "host", TargetPort: 8080, HTTPS: true, Enabled: true}
+	for version, want := range map[string]bool{
+		"nginx/1.18.0 (Ubuntu)": false,
+		"nginx/1.25.0":          false,
+		"nginx/1.25.1":          true,
+		"nginx/1.27.5":          true,
+		"nginx/2.0.0":           true,
+		"openresty/1.21.4.1":    false,
+		"openresty/1.27.1.2":    true,
+		"":                      false,
+	} {
+		vhost := m.render(d, "http://127.0.0.1:8080", true, "", hasHTTP2Directive(version))
+		if got := strings.Contains(vhost, "http2"); got != want {
+			t.Errorf("%q: http2 in the vhost is %v, want %v", version, got, want)
+		}
+		if !strings.Contains(vhost, "listen 443 ssl;") {
+			t.Errorf("%q: no TLS server:\n%s", version, vhost)
+		}
 	}
 }
 

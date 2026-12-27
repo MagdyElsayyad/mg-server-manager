@@ -16,8 +16,10 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -297,6 +299,7 @@ func (m *Manager) Apply(ctx context.Context, domains []store.Domain) error {
 		return err
 	}
 	resolver := m.resolverDirective(ng)
+	http2 := hasHTTP2Directive(m.version(ctx))
 	files := map[string]string{commonFile: common()}
 	for _, d := range domains {
 		if !d.Enabled {
@@ -317,7 +320,7 @@ func (m *Manager) Apply(ctx context.Context, domains []store.Domain) error {
 				return fmt.Errorf("%s: %w", d.Primary(), err)
 			}
 		}
-		files[fileName(d.Primary())] = m.render(d, up, m.HasCert(d.Primary()), resolver)
+		files[fileName(d.Primary())] = m.render(d, up, m.HasCert(d.Primary()), resolver, http2)
 	}
 	if err := os.MkdirAll(m.cfg.VhostDir, 0o755); err != nil {
 		return err
@@ -407,6 +410,32 @@ func (m *Manager) reload(ctx context.Context) error {
 		return fmt.Errorf("nginx reload failed: %s", strings.TrimSpace(out))
 	}
 	return nil
+}
+
+// version returns what `nginx -v` reports, such as "nginx/1.27.5", or "" when unknown.
+func (m *Manager) version(ctx context.Context) string {
+	out, code, err := m.exec(ctx, "nginx", "-v")
+	if err != nil || code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out), "nginx version:"))
+}
+
+var versionRe = regexp.MustCompile(`/(\d+)\.(\d+)\.(\d+)`)
+
+// hasHTTP2Directive reports whether an nginx of this version knows `http2 on;`, added
+// in 1.25.1. An older one rejects the whole configuration because of it, so an unknown
+// version counts as older.
+func hasHTTP2Directive(version string) bool {
+	v := versionRe.FindStringSubmatch(version)
+	if v == nil {
+		return false
+	}
+	var n [3]int
+	for i := range n {
+		n[i], _ = strconv.Atoi(v[i+1])
+	}
+	return slices.Compare(n[:], []int{1, 25, 1}) >= 0
 }
 
 // Test runs `nginx -t` and returns its output either way.
@@ -507,9 +536,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 	if !s.Running {
 		return s
 	}
-	if out, _, err := m.exec(ctx, "nginx", "-v"); err == nil {
-		s.Version = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out), "nginx version:"))
-	}
+	s.Version = m.version(ctx)
 	if dump, err := m.Dump(ctx); err == nil {
 		s.Included = strings.Contains(dump, commonFile)
 	} else {
@@ -631,10 +658,10 @@ func parseResolvConf(b []byte) string {
 // Render produces one domain's vhost. Without a certificate it serves plain HTTP
 // (the ACME challenge must work before the first certificate exists).
 func (m *Manager) Render(d store.Domain, upstream string, hasCert bool) string {
-	return m.render(d, upstream, hasCert, dockerResolver)
+	return m.render(d, upstream, hasCert, dockerResolver, true)
 }
 
-func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver string) string {
+func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver string, http2 bool) string {
 	var b strings.Builder
 	names := strings.Join(d.Names, " ")
 	tls := d.HTTPS && hasCert
@@ -664,7 +691,12 @@ func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver
 
 	fc, key := filepath.Join(m.cfg.NginxCertDir, d.Primary(), "fullchain.pem"), filepath.Join(m.cfg.NginxCertDir, d.Primary(), "privkey.pem")
 	fc, key = filepath.ToSlash(fc), filepath.ToSlash(key)
-	b.WriteString("\nserver {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    http2 on;\n")
+	b.WriteString("\nserver {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n")
+	// Without the directive HTTP/2 is left off: the older "listen 443 ssl http2" would
+	// turn it on for every site on that port, the user's own included.
+	if http2 {
+		b.WriteString("    http2 on;\n")
+	}
 	fmt.Fprintf(&b, "    server_name %s;\n", names)
 	fmt.Fprintf(&b, "    ssl_certificate %s;\n    ssl_certificate_key %s;\n", fc, key)
 	b.WriteString("    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n")
