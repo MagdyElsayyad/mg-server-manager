@@ -5,9 +5,9 @@ name: Docs
 # "Authorization required to deploy" check on every pull request from a fork.
 # It never runs on pull requests, so their code cannot reach the token.
 #
-# Needs, in the repository's Actions settings:
-#   secret   VERCEL_TOKEN        a Vercel access token
-#   variable VERCEL_PROJECT_ID   from the Vercel project's settings
+# Needs these repository secrets:
+#   VERCEL_TOKEN        a Vercel access token
+#   VERCEL_PROJECT_ID   from the Vercel project's settings
 on:
   push:
     branches: [master]
@@ -43,8 +43,8 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: team_rPaQuRfqimkeDczir1vbcbio
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
           : "${VERCEL_TOKEN:?add it as a repository secret}"
-          : "${VERCEL_PROJECT_ID:?add it as a repository variable}"
+          : "${VERCEL_PROJECT_ID:?add it as a repository secret}"
           npx --yes vercel@69.10.0 deploy --prod --yes --token="$VERCEL_TOKEN"
