@@ -55,7 +55,6 @@ const P = {
   plus: "M12 5v14M5 12h14",
   check: "M5 12l5 5 9-10",
   lock: "M6 11h12v10H6zM8 11V7a4 4 0 118 0v4",
-  gate: "M4 21V8l8-5 8 5v13M9 21v-7h6v7",
   servers: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
   apps: "M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
@@ -63,6 +62,11 @@ const P = {
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   docs: "M4 5a2 2 0 012-2h6v18H6a2 2 0 01-2-2zM12 3h6a2 2 0 012 2v14a2 2 0 01-2 2h-6",
 };
+
+// The GitHub mark is a filled shape, unlike the stroked icons above.
+export function githubIcon() {
+  return svg("svg", { viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, svg("path", { d: "M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z" }));
+}
 
 export function icon(name) {
   return svg("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2",

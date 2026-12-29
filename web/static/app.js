@@ -1,5 +1,5 @@
-import { h, icon } from "./dom.js";
-import { api, setAuthLost, field, current, href, DOCS_URL, badge, toast } from "./lib.js";
+import { h, icon, githubIcon } from "./dom.js";
+import { api, setAuthLost, field, current, href, DOCS_URL, REPO_URL, AUTHOR_URL, badge, toast } from "./lib.js";
 import * as pages from "./pages.js";
 import { servers } from "./servers.js";
 import { dashboard } from "./dashboard.js";
@@ -30,8 +30,15 @@ let cleanup = null;
 let serverList = [];
 
 function brand(host) {
-  return h("div", { class: "brand" }, h("div", { class: "brand-mark" }, icon("gate")),
-    h("div", {}, h("div", { class: "brand-name" }, "MG Server Gate"), host ? h("div", { class: "brand-host" }, host) : null));
+  return h("div", { class: "brand" }, h("img", { class: "brand-mark", src: "favicon.svg", alt: "" }),
+    h("div", {}, h("div", { class: "brand-name" }, "MG Server Gate"), host));
+}
+
+function footer() {
+  const ext = { target: "_blank", rel: "noopener noreferrer" };
+  return h("footer", { class: "foot" },
+    h("span", {}, "Created by ", h("a", { href: AUTHOR_URL, ...ext }, "Magdy Elsayyad")),
+    h("a", { class: "foot-repo", href: REPO_URL, ...ext }, githubIcon(), "Contribute on GitHub"));
 }
 
 // ---- sign-in screens --------------------------------------------------------------
@@ -39,7 +46,7 @@ function brand(host) {
 function authScreen(...content) {
   cleanup?.(); cleanup = null;
   stopServerPoll();
-  root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "card" }, brand(), content)));
+  root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "card" }, brand(), content), footer()));
 }
 
 function loginScreen() {
@@ -81,14 +88,13 @@ function shell() {
   const main = h("main", { id: "main" });
   const logout = h("button", { class: "sm", type: "button", onclick: async () => { await api.post("/api/logout").catch(() => {}); start(); } }, "Sign out");
   root.replaceChildren(h("div", { class: "shell" },
-    h("aside", { class: "side" }, h("div", { class: "brand" }, h("div", { class: "brand-mark" }, icon("gate")),
-      h("div", {}, h("div", { class: "brand-name" }, "MG Server Gate"), hostEl)),
+    h("aside", { class: "side" }, brand(hostEl),
       h("div", { class: "nav-label" }, "Server"), nodeNav,
       h("div", { class: "nav-label" }, "Gate"), globalNav,
       h("nav", { class: "nav", "aria-label": "Help" },
         h("a", { href: DOCS_URL, target: "_blank", rel: "noopener noreferrer" }, icon("docs"), "Docs")),
       h("div", { class: "side-foot" }, h("div", {}, `Signed in as ${session.user}`), logout, h("div", {}, session.version))),
-    h("div", { class: "main-col" }, serverBar, offlineBox, main)));
+    h("div", { class: "main-col" }, serverBar, offlineBox, main, footer())));
   startServerPoll();
   return main;
 }

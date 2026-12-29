@@ -89,10 +89,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
   position: sticky; top: 0; height: 100vh;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; }
-.brand-mark {
-  width: 26px; height: 26px; border-radius: 7px; background: var(--accent-btn);
-  display: grid; place-items: center; color: #fff;
-}
+.brand-mark { display: block; width: 28px; height: 28px; flex: none; }
 .brand-name { font-weight: 650; }
 .brand-host { color: var(--text-2); font-size: 12px; }
 .nav a {
@@ -137,7 +134,17 @@ main { padding: 24px 28px 64px; min-width: 0; }
 .page-head .sub { color: var(--text-2); }
 .page-head .spacer { flex: 1; }
 
+.foot {
+  margin: auto 28px 0; padding: 16px 0; border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px;
+  color: var(--text-2); font-size: 12.5px;
+}
+.foot a { color: var(--text); font-weight: 500; }
+.foot-repo { display: inline-flex; align-items: center; gap: 6px; }
+.foot-repo svg { width: 16px; height: 16px; flex: none; }
+
 @media (max-width: 860px) {
+  .foot { margin: auto 16px 0; }
   .shell { grid-template-columns: 1fr; }
   .side { position: static; height: auto; flex-direction: row; align-items: center; overflow-x: auto; padding: 10px; border-right: 0; border-bottom: 1px solid var(--border); }
   .brand { padding: 0 8px 0 0; }
@@ -368,7 +375,8 @@ dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
 .form-actions .spacer { flex: 1; }
 
 /* ---- auth ---------------------------------------------------------------------- */
-.auth { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+.auth { min-height: 100%; display: grid; place-items: center; align-content: center; gap: 16px; padding: 24px; }
+.auth .foot { width: min(400px, 100%); margin: 0; padding: 0; border: 0; }
 .auth .card { width: min(400px, 100%); padding: 28px; display: grid; gap: 18px; }
 .auth .brand { padding: 0; }
 .secret { font-family: var(--mono); font-size: 13px; letter-spacing: 0.06em; text-align: center; overflow-wrap: anywhere; background: var(--raised); padding: 8px; border-radius: 6px; user-select: all; }
