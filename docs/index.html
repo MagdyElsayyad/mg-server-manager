@@ -135,6 +135,28 @@ main { margin-left: var(--side); }
 .bar.me { font-weight: 600; }
 .bar .n { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
+/* ---------- screenshots ---------- */
+.shot { display: block; width: 100%; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; background: #0b0b0b; cursor: zoom-in; }
+.shot img { display: block; width: 100%; height: auto; }
+.shot:hover { border-color: var(--accent); }
+.showcase { width: min(1120px, calc(100vw - var(--side) - 48px)); margin: 38px 0 6px 50%; transform: translateX(-50%); }
+.showcase .shot { box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+.showcase figcaption, .shots figcaption { margin-top: 10px; font-size: 13px; color: var(--text-2); line-height: 1.5; }
+.showcase figcaption { text-align: center; }
+figure { margin: 0; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 24px 16px; margin: 18px 0 8px; }
+.shots .shot { aspect-ratio: 16 / 10; }
+.shots img { height: 100%; object-fit: cover; object-position: top left; }
+.shots figcaption b { color: var(--text); display: block; }
+.lightbox { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 94vh; cursor: zoom-out; }
+.lightbox::backdrop { background: rgba(0,0,0,.85); }
+.lightbox img { display: block; max-width: 96vw; max-height: 94vh; border-radius: 8px; }
+
+@media (max-width: 960px) {
+  .showcase { width: 100%; margin-left: 0; transform: none; }
+  .shots { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
+}
+
 /* ---------- sections ---------- */
 .part { margin-top: 56px; }
 .part-label { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
@@ -258,6 +280,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
   <nav class="toc" id="toc" aria-label="Sections">
     <p class="grp">Overview</p>
     <a href="#overview">What it does</a>
+    <a href="#screenshots">Screenshots</a>
     <a href="#footprint">Footprint</a>
     <a href="#architecture">How it fits together</a>
 
@@ -357,6 +380,11 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <a class="btn lg" href="#deploy">Deploy from git</a>
   </div>
 
+  <figure class="showcase">
+    <button class="shot" type="button" aria-label="Enlarge: The Dashboard with six servers side by side: CPU, memory, disk, network and containers of each"><img src="img/dashboard.webp" width="2160" height="1350" alt="The Dashboard with six servers side by side: CPU, memory, disk, network and containers of each" fetchpriority="high"></button>
+    <figcaption>One dashboard for every server. The screenshots on this page show demo data.</figcaption>
+  </figure>
+
   <div class="features">
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg></div>
@@ -390,6 +418,38 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     </div>
   </div>
 </header>
+
+<!-- ================= SCREENSHOTS ================= -->
+<section class="doc" id="screenshots">
+  <h2>Screenshots<a class="anchor" href="#screenshots">#</a></h2>
+  <p class="muted">Select one to see it full size.</p>
+  <div class="shots">
+    <figure>
+      <button class="shot" type="button" aria-label="Enlarge: Line charts comparing six servers over one hour"><img src="img/compare.webp" width="2160" height="1350" alt="Line charts comparing six servers over one hour" loading="lazy"></button>
+      <figcaption><b>Compare over time</b>CPU, memory, disk and network of every server on the same charts.</figcaption>
+    </figure>
+    <figure>
+      <button class="shot" type="button" aria-label="Enlarge: The Servers page listing a core and five agents"><img src="img/servers.webp" width="2160" height="930" alt="The Servers page listing a core and five agents" loading="lazy"></button>
+      <figcaption><b>Servers</b>Add a server, see its state, and update them all from one list.</figcaption>
+    </figure>
+    <figure>
+      <button class="shot" type="button" aria-label="Enlarge: The Containers page of one server"><img src="img/containers.webp" width="2160" height="1350" alt="The Containers page of one server" loading="lazy"></button>
+      <figcaption><b>Containers</b>Grouped by project, with health, usage, ports and domains.</figcaption>
+    </figure>
+    <figure>
+      <button class="shot" type="button" aria-label="Enlarge: The Memory page with a breakdown bar and suggestions"><img src="img/memory.webp" width="2160" height="1350" alt="The Memory page with a breakdown bar and suggestions" loading="lazy"></button>
+      <figcaption><b>Memory</b>Where the memory goes, with suggestions you can act on.</figcaption>
+    </figure>
+    <figure>
+      <button class="shot" type="button" aria-label="Enlarge: The All domains page with nine HTTPS domains"><img src="img/domains.webp" width="2160" height="1140" alt="The All domains page with nine HTTPS domains" loading="lazy"></button>
+      <figcaption><b>All domains</b>Every domain of every server, with its certificate.</figcaption>
+    </figure>
+    <figure>
+      <button class="shot" type="button" aria-label="Enlarge: The Apps page with four apps and their servers"><img src="img/apps.webp" width="2160" height="930" alt="The Apps page with four apps and their servers" loading="lazy"></button>
+      <figcaption><b>Deploy from git</b>One repository on many servers, deployed on every push.</figcaption>
+    </figure>
+  </div>
+</section>
 
 <!-- ================= FOOTPRINT ================= -->
 <section class="doc" id="footprint">
@@ -1247,6 +1307,20 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
   menu.addEventListener('click', () => document.body.classList.contains('nav-open') ? closeNav() : openNav());
   $('#scrim').addEventListener('click', closeNav);
   links.forEach(a => a.addEventListener('click', closeNav));
+})();
+</script>
+<dialog class="lightbox" id="lightbox" aria-label="Screenshot"><img src="img/dashboard.webp" alt=""></dialog>
+<script>
+(() => {
+  const box = document.getElementById("lightbox"), big = box.querySelector("img");
+  document.addEventListener("click", e => {
+    const b = e.target.closest(".shot");
+    if (!b) return;
+    const img = b.querySelector("img");
+    big.src = img.src; big.alt = img.alt;
+    box.showModal();
+  });
+  box.addEventListener("click", () => box.close());
 })();
 </script>
 </body>
