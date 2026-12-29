@@ -1,0 +1,50 @@
+name: Docs
+
+# Publishes docs/ to https://mg-sm-docs.vercel.app/ after a change to it reaches
+# master. This replaces Vercel's own GitHub connection, which put a failing
+# "Authorization required to deploy" check on every pull request from a fork.
+# It never runs on pull requests, so their code cannot reach the token.
+#
+# Needs these repository secrets:
+#   VERCEL_TOKEN        a Vercel access token
+#   VERCEL_PROJECT_ID   from the Vercel project's settings
+on:
+  push:
+    branches: [master]
+    paths: ['docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs
+
+jobs:
+  deploy:
+    # A manual run can pick any branch; only master is published.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      # The Vercel project's root directory is docs, so the deploy starts one level
+      # above it. Only docs is checked out, so nothing else is uploaded.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /docs/
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Deploy to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_rPaQuRfqimkeDczir1vbcbio
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          : "${VERCEL_TOKEN:?add it as a repository secret}"
+          : "${VERCEL_PROJECT_ID:?add it as a repository secret}"
+          npx --yes vercel@69.10.0 deploy --prod --yes --token="$VERCEL_TOKEN"

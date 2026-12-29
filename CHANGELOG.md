@@ -6,9 +6,20 @@ Generated from the git history; do not edit by hand.
 
 ### Added
 
+- Add a new logo and a footer with author and GitHub links (#21) ([137b2d2](https://github.com/MagdyElsayyad/mg-server-manager/commit/137b2d2))
+- Add a per-visitor rate limit and tune nginx for high traffic (#20) ([4de4b71](https://github.com/MagdyElsayyad/mg-server-manager/commit/4de4b71))
 - Add peak usage for each container, with a way to clear it (#16) ([521aeff](https://github.com/MagdyElsayyad/mg-server-manager/commit/521aeff))
 - Add an All domains page that lists and edits every server's domains (#17) ([374b12b](https://github.com/MagdyElsayyad/mg-server-manager/commit/374b12b))
 - Add an app option to deploy copies on the same server one by one ([561333e](https://github.com/MagdyElsayyad/mg-server-manager/commit/561333e))
+
+### Fixed
+
+- Fix a test that failed at random while cleaning up its temp folder (#22) ([5adb3c2](https://github.com/MagdyElsayyad/mg-server-manager/commit/5adb3c2))
+
+### Changed
+
+- Publish the docs from GitHub Actions instead of Vercel's GitHub connection (#24) ([34e32b8](https://github.com/MagdyElsayyad/mg-server-manager/commit/34e32b8))
+- Update the bundled nginx.conf together with the gate and agents (#23) ([3601c03](https://github.com/MagdyElsayyad/mg-server-manager/commit/3601c03))
 
 ## 2026-12-28
 

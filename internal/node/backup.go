@@ -37,7 +37,7 @@ func restoredDomains(in []store.Domain) ([]store.Domain, error) {
 		enabled := b.Enabled
 		di := domainInput{Names: b.Names, TargetKind: b.TargetKind, TargetHost: b.TargetHost, TargetPort: b.TargetPort,
 			TargetTLS: b.TargetTLS, HTTPS: b.HTTPS, ForceHTTPS: b.ForceHTTPS, WebSockets: b.WebSockets,
-			MaxBodyMB: b.MaxBodyMB, AllowIPs: b.AllowIPs, Extra: b.Extra, Enabled: &enabled}
+			MaxBodyMB: b.MaxBodyMB, RateLimit: b.RateLimit, AllowIPs: b.AllowIPs, Extra: b.Extra, Enabled: &enabled}
 		d := store.Domain{ID: b.ID, Created: b.Created, Updated: now, Cert: b.Cert}
 		if !domainIDRe.MatchString(d.ID) || st.Domain(d.ID) != nil {
 			d.ID = auth.RandomToken(9)

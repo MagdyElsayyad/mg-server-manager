@@ -40,6 +40,7 @@ type Domain struct {
 	ForceHTTPS bool       `json:"forceHTTPS"`
 	WebSockets bool       `json:"websockets"`
 	MaxBodyMB  int        `json:"maxBodyMB"`
+	RateLimit  int        `json:"rateLimit"` // requests per second per visitor, 0 for no limit
 	AllowIPs   []string   `json:"allowIPs"`
 	Extra      string     `json:"extra"` // raw directives inside location /
 	Enabled    bool       `json:"enabled"`

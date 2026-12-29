@@ -89,7 +89,7 @@ func TestParseResolvConfAndHostNetwork(t *testing.T) {
 
 	m := New(&config.Config{NginxCertDir: "/etc/nginx/gate-certs", GateUpstream: "127.0.0.1:7070"}, nil)
 	d := store.Domain{Names: []string{"app.example.com"}, TargetKind: "host", TargetPort: 8080, Enabled: true}
-	vhost := m.render(d, "http://127.0.0.1:8080", false, "", true)
+	vhost := m.render(d, "http://127.0.0.1:8080", false, "", "nginx/1.27.5")
 	if strings.Contains(vhost, "127.0.0.11") {
 		t.Fatalf("host-network vhost still contains 127.0.0.11:\n%s", vhost)
 	}
@@ -110,7 +110,7 @@ func TestHTTP2DirectiveNeedsNewNginx(t *testing.T) {
 		"openresty/1.27.1.2":    true,
 		"":                      false,
 	} {
-		vhost := m.render(d, "http://127.0.0.1:8080", true, "", hasHTTP2Directive(version))
+		vhost := m.render(d, "http://127.0.0.1:8080", true, "", version)
 		if got := strings.Contains(vhost, "http2"); got != want {
 			t.Errorf("%q: http2 in the vhost is %v, want %v", version, got, want)
 		}
@@ -176,5 +176,70 @@ func TestApplyContinuesWhenOtherContainerMissing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(vhostDir, "gate-live.example.com.conf")); err != nil {
 		t.Fatalf("live domain vhost not written: %v", err)
+	}
+}
+
+func trafficDomain() store.Domain {
+	return store.Domain{Names: []string{"app.example.com"}, TargetKind: "container", TargetHost: "my-app", TargetPort: 8080, HTTPS: true, Enabled: true}
+}
+
+// TestUpstreamKeepalive: connections to the target are reused where nginx can do it, and
+// an nginx that does not know the directives never gets them.
+func TestUpstreamKeepalive(t *testing.T) {
+	m := New(&config.Config{NginxCertDir: "/etc/nginx/gate-certs", GateUpstream: "127.0.0.1:7070"}, nil)
+	d := trafficDomain()
+	for _, c := range []struct {
+		target, resolver, version string
+		block, resolve            bool
+	}{
+		{"http://my-app:8080", dockerResolver, "nginx/1.27.3", true, true},
+		{"http://my-app:8080", dockerResolver, "nginx/1.27.2", false, false},
+		{"http://my-app:8080", dockerResolver, "", false, false},
+		{"http://my-app:8080", "", "nginx/1.27.5", false, false},
+		{"http://172.18.0.1:8080", "", "nginx/1.18.0", true, false},
+		{"http://[fd00::1]:8080", "", "nginx/1.27.5", true, false},
+		{"http://172.18.0.1:8080", "", "nginx/1.14.2", false, false},
+	} {
+		v := m.render(d, c.target, true, c.resolver, c.version)
+		if got := strings.Contains(v, "upstream gate_app.example.com {") && strings.Contains(v, "keepalive 32;"); got != c.block {
+			t.Errorf("%+v: upstream block is %v:\n%s", c, got, v)
+		}
+		if got := strings.Contains(v, " resolve;"); got != c.resolve {
+			t.Errorf("%+v: resolve is %v", c, got)
+		}
+		want := c.target
+		if c.block {
+			want = "http://gate_app.example.com"
+		}
+		if !strings.Contains(v, "set $gate_upstream "+want+";") {
+			t.Errorf("%+v: does not go to %s:\n%s", c, want, v)
+		}
+	}
+	// The app must still be asked for by its own name over TLS.
+	d.TargetTLS = true
+	if v := m.render(d, "https://my-app:8443", true, dockerResolver, "nginx/1.27.5"); !strings.Contains(v, "proxy_ssl_name my-app;") {
+		t.Errorf("no proxy_ssl_name:\n%s", v)
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	m := New(&config.Config{NginxCertDir: "/etc/nginx/gate-certs", GateUpstream: "127.0.0.1:7070"}, nil)
+	d := trafficDomain()
+	if v := m.Render(d, "http://my-app:8080", true); strings.Contains(v, "limit_req") {
+		t.Errorf("limited without a rate:\n%s", v)
+	}
+	d.RateLimit = 50
+	v := m.Render(d, "http://my-app:8080", true)
+	for _, want := range []string{
+		"limit_req_zone $gate_client zone=gate_rate_app.example.com:10m rate=50r/s;",
+		"limit_req zone=gate_rate_app.example.com burst=100 nodelay;",
+		"limit_req_status 429;",
+	} {
+		if !strings.Contains(v, want) {
+			t.Errorf("%q missing:\n%s", want, v)
+		}
+	}
+	if rateBurst(1) != 20 {
+		t.Errorf("a low rate leaves no room to open a page: %d", rateBurst(1))
 	}
 }

@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -112,6 +113,10 @@ func (s *Node) postNginxReload(w http.ResponseWriter, r *http.Request) {
 	if err := s.applyNginx(r.Context()); err != nil {
 		httpx.WriteFail(w, err)
 		return
+	}
+	// Another try at a bundled nginx.conf that could not be updated; the page shows why.
+	if err := s.ng.UpdateConf(r.Context()); err != nil {
+		log.Printf("nginx: %v", err)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
