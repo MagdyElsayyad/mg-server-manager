@@ -775,14 +775,28 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   </ul>
 
   <h3 id="page-memory">Memory<a class="anchor" href="#page-memory">#</a></h3>
-  <p>Where the server's RAM and swap are. A bar splits the total into <b>containers</b>, <b>programs on the host</b>, the <b>kernel</b>, <b>shared and tmpfs</b> (files and shared memory kept in memory), <b>other</b> (what Linux keeps in reserve, device drivers and huge pages), <b>file cache</b> (handed back as soon as a program needs it) and <b>free</b>. A warning appears when swap is 80% full or more.</p>
-  <p>The table below lists containers, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>; no history is kept.</p>
+  <p>Where the server's RAM and swap are. A bar splits the total into <b>containers</b>, <b>programs on the host</b>, the <b>kernel</b>, <b>shared and tmpfs</b> (files and shared memory kept in memory), <b>other</b> (what Linux keeps in reserve, device drivers and huge pages), <b>file cache</b> (handed back as soon as a program needs it) and <b>free</b>.</p>
+  <p><b>Suggestions</b> say what is worth doing, with a button where the gate can do it:</p>
+  <ul>
+    <li>Programs are waiting for memory (measured over the last 5 minutes), or 90% of it or more is in use.</li>
+    <li>Swap is 80% full or more. This is only a tip until programs wait for memory. A server without swap gets a tip once 80% of its memory is in use.</li>
+    <li>Restarting a container or PM2 app would free a lot of swap, or a container is at 85% of its memory limit or more.</li>
+    <li>Containers have no memory limit, or Linux has stopped programs for lack of memory since the server started.</li>
+  </ul>
+  <p>The table below lists containers, PM2 apps, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>; no history is kept.</p>
   <ul>
     <li><b>Lower than on Containers.</b> This page counts what each program holds for itself. <span class="ui">Containers</span> also counts files a container has read recently, so its numbers are usually higher.</li>
     <li><b>Programs that fork workers</b>, such as PHP-FPM or Gunicorn, can show more than they really use, because memory the workers still share is counted once for each of them.</li>
     <li><b>Command lines</b> are shown as the programs were started, so a password passed as an argument can be read here by whoever is signed in.</li>
   </ul>
-  <p>An agent on an older version can't show this page yet: update it from <span class="ui">Servers</span> first.</p>
+  <h4 id="memory-actions">Acting on what uses it</h4>
+  <ul>
+    <li><b>Containers:</b> <span class="ui">Restart</span>, <span class="ui">Stop</span> and <span class="ui">Set memory limit</span>. Stopped ones are listed below, with <span class="ui">Start</span> and <span class="ui">Delete</span>. The gate or agent itself has no buttons.</li>
+    <li><b>Memory limit:</b> applies at once, without a restart. It must be at least 16 MB, leave room above what the container uses now, counting what is in swap, and fit in the server's memory. Docker forgets it when the container is created again, so add the <code>mem_limit</code> line the form shows to its compose file.</li>
+    <li><b>PM2 apps</b> running on the server itself (not inside a container): <span class="ui">Restart</span> and <span class="ui">Stop</span>, and for stopped or errored ones <span class="ui">Start</span> and <span class="ui">Delete</span>. PM2 add-ons can't be deleted here. After the server restarts, PM2 goes back to the list it last saved with <code>pm2 save</code>. At most 2 PM2 daemons a user and 8 in all are asked.</li>
+    <li><b>System services</b> are not controlled. Opening one shows the <code>systemctl restart</code> command to run on the server, except for core services such as Docker and SSH, a user's own services, and unusual names.</li>
+  </ul>
+  <p>An agent on an older version can't show this page, or its suggestions and buttons: update it from <span class="ui">Servers</span> first.</p>
 
   <h3 id="page-storage">Storage<a class="anchor" href="#page-storage">#</a></h3>
   <p>Where the server's disk goes: totals, the biggest items (images, volumes, logs, container layers, build cache), each container's own data (layer, log and volumes, plus its image), and every volume and image by size. <span class="ui">Scan folders</span> sizes the host's folders two levels deep; it reads the whole disk, so it can take a minute, and stops after 2 minutes.</p>
@@ -1046,6 +1060,7 @@ sudo docker compose up -d</pre></div>
     <div class="card"><h3>Input checking</h3><p>Domains, container names, IPs and ports match strict patterns before reaching nginx. “Extra nginx directives” is the one free-form field: it may hold blocks of its own but can't close the <code>location</code> it is in or leave a quote open, and <code>nginx -t</code> still checks it.</p></div>
     <div class="card"><h3>Localhost by default</h3><p>The port binds to <code>127.0.0.1</code>. <code>setup -port</code> exposes plain HTTP: use it only to get started, then switch to HTTPS and bind back.</p></div>
     <div class="card"><h3>Locked-down container</h3><p>Read-only filesystem, no Linux capabilities, and <code>no-new-privileges</code>.</p></div>
+    <div class="card"><h3>PM2 helper</h3><p>To ask a host's PM2 something, the gate starts a short-lived container that runs as PM2's user, with only that user's PM2 folder mounted (read-only), no network and no capabilities. App environments never leave it: only names, IDs and states do.</p></div>
   </div>
 </section>
 
