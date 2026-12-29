@@ -27,6 +27,7 @@ import (
 	"servergate/internal/metrics"
 	"servergate/internal/nginx"
 	"servergate/internal/node"
+	"servergate/internal/pm2"
 	"servergate/internal/selfupdate"
 	"servergate/internal/store"
 )
@@ -158,6 +159,8 @@ func subcommand(cmd string, args []string) int {
 		return nginx.RunConfHelper()
 	case selfupdate.HelperCommand:
 		return selfupdate.Run(args)
+	case pm2.HelperCommand:
+		return pm2.Run(args)
 	case "version":
 		fmt.Println(version)
 		return 0

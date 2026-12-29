@@ -36,6 +36,7 @@ type Node struct {
 	version string
 	upd     updater
 	runs    *deploy.Runner
+	pm2     pm2State
 }
 
 type Deps struct {
@@ -82,6 +83,7 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("GET /containers", s.getContainers)
 	m.HandleFunc("GET /containers/{id}", s.getContainer)
 	m.HandleFunc("POST /containers/{id}/{action}", s.postContainerAction)
+	m.HandleFunc("POST /containers/{id}/memory-limit", s.postMemoryLimit)
 	m.HandleFunc("DELETE /containers/{id}", s.deleteContainer)
 	m.HandleFunc("GET /containers/{id}/logs", s.getLogs)
 	m.HandleFunc("GET /docker/df", s.getDiskUsage)
@@ -90,6 +92,10 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /docker/cleanup", s.postCleanup)
 	m.HandleFunc("GET /disk/folders", s.getFolders)
 	m.HandleFunc("GET /targets", s.getTargets)
+
+	// PM2 apps on the host
+	m.HandleFunc("GET /pm2", s.getPM2)
+	m.HandleFunc("POST /pm2/{daemon}/{id}/{action}", s.postPM2)
 
 	// domains
 	m.HandleFunc("GET /domains", s.getDomains)

@@ -80,7 +80,7 @@ func (s *Node) views(list []docker.Container, stats map[string]metrics.CtrSample
 	}
 	out := make([]containerView, 0, len(list))
 	for _, c := range list {
-		if c.Labels[docker.LabelDeploy] != "" {
+		if c.ShortLived() {
 			continue // deploy runners are shown with their app, under Apps
 		}
 		v := containerView{ID: c.ID, Name: c.Name(), Image: c.Image, State: c.State, Status: c.Status,
@@ -344,7 +344,7 @@ func (s *Node) getTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []target{}
 	for _, c := range list {
-		if c.Labels[docker.LabelDeploy] != "" {
+		if c.ShortLived() {
 			continue // deploy runners are short-lived jobs, not domain targets
 		}
 		t := target{Name: c.Name(), State: c.State, Project: c.Labels["com.docker.compose.project"], Ports: []int{}}

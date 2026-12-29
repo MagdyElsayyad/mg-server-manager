@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"servergate/internal/alerts"
-	"servergate/internal/docker"
 	"servergate/internal/httpx"
 	"servergate/internal/metrics"
 	"servergate/internal/nginx"
@@ -22,8 +21,8 @@ func (s *Node) getOverview(w http.ResponseWriter, r *http.Request) {
 	list, _, listErr := s.col.Containers()
 	var total, running, stopped, unhealthy int
 	for _, c := range list {
-		if c.Labels[docker.LabelDeploy] != "" {
-			continue // deploy runners are short-lived jobs, shown under Apps
+		if c.ShortLived() {
+			continue // deploy runners, shown under Apps, and other jobs of the gate
 		}
 		total++
 		switch {
@@ -67,11 +66,6 @@ func (s *Node) getOverview(w http.ResponseWriter, r *http.Request) {
 func (s *Node) getHostMetrics(w http.ResponseWriter, r *http.Request) {
 	d := parseRange(r, time.Hour, 7*24*time.Hour)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"fields": metrics.HostFields, "points": nonNil(s.col.HostHistory(d))})
-}
-
-// getMemory shows what the host's memory holds right now, by container and program.
-func (s *Node) getMemory(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, s.col.Memory(s.selfID))
 }
 
 // getPeaks lists the highest CPU, memory and network moments in the range, each

@@ -11,7 +11,7 @@ import (
 const mb = 1024 * 1024
 
 type fakeProc struct {
-	pid               int
+	pid, ppid, uid    int
 	name, cmd, cgroup string
 	anon, shmem, swap int // MB
 	kernel            bool
@@ -32,7 +32,7 @@ func writeProc(t *testing.T, meminfo string, procs []fakeProc) string {
 	put("meminfo", meminfo)
 	for _, p := range procs {
 		d := fmt.Sprint(p.pid)
-		st := "Name:\t" + p.name + "\nUmask:\t0022\n"
+		st := "Name:\t" + p.name + fmt.Sprintf("\nPPid:\t%d\nUid:\t%d\t%d\t%d\t%d\nGid:\t7\t%d\t7\t7\n", p.ppid, p.uid, p.uid, p.uid, p.uid, p.uid+1)
 		if !p.kernel {
 			st += fmt.Sprintf("VmRSS:\t%d kB\nRssAnon:\t%d kB\nRssFile:\t4096 kB\nRssShmem:\t%d kB\nVmSwap:\t%d kB\n",
 				(p.anon+p.shmem+4)*1024, p.anon*1024, p.shmem*1024, p.swap*1024)
@@ -123,6 +123,78 @@ func TestMemoryPartsNeverExceedUsed(t *testing.T) {
 	}
 }
 
+// Each app PM2 runs is a group of its own, together with what it started.
+func TestMemoryPM2Apps(t *testing.T) {
+	pm := "/../pm2-me.service"
+	dir := writeProc(t, meminfoMB("MemTotal", 8000, "MemAvailable", 2000), []fakeProc{
+		{pid: 100, ppid: 1, uid: 1000, name: "PM2 v7.0.4: God", cmd: "PM2 v7.0.4: God Daemon (/home/me/.pm2)", cgroup: pm, anon: 30},
+		{pid: 110, ppid: 100, name: "bun", cmd: "bun next start", cgroup: pm, anon: 2},
+		{pid: 111, ppid: 110, name: "node", cmd: "node next start", cgroup: pm, anon: 250, swap: 800},
+		{pid: 120, ppid: 100, name: "node", cmd: "node api.js", cgroup: pm, anon: 300},
+		// Anyone can name a process like this; without the daemon's title it is none.
+		{pid: 130, ppid: 1, name: "PM2 v1", cmd: "PM2 v1 fake", cgroup: "/../x.service", anon: 5},
+		{pid: 131, ppid: 130, name: "sh", cmd: "sh", cgroup: "/../x.service", anon: 1},
+	})
+	r := readMemory(NewHostReader(dir, dir), dir, nil, "")
+	var got []string
+	for _, g := range r.Groups {
+		got = append(got, fmt.Sprintf("%s %s %d+%d x%d", g.ID, g.Name, g.Mem/mb, g.Swap/mb, g.Count))
+	}
+	want := "pm2/110 node next start 252+800 x2; pm2/120 node api.js 300+0 x1; service/pm2-me pm2-me 30+0 x1; service/x x 6+0 x2"
+	if s := strings.Join(got, "; "); s != want {
+		t.Errorf("got  %s\nwant %s", s, want)
+	}
+	if len(r.PM2) != 1 || r.PM2[0].Home != "/home/me/.pm2" || r.PM2[0].UID != 1000 || r.PM2[0].GID != 1001 || r.PM2[0].PID != 100 {
+		t.Errorf("daemons %+v", r.PM2)
+	}
+}
+
+func TestPressureAndOOM(t *testing.T) {
+	if p := memPressure([]byte("some avg10=1.00 avg60=2.00 avg300=3.25 total=9\nfull avg10=0.00 avg60=0.00 avg300=0.10 total=1\n")); p != 3.25 {
+		t.Errorf("pressure %v", p)
+	}
+	if p := memPressure(nil); p != -1 {
+		t.Errorf("missing pressure %v", p)
+	}
+	if n := oomKills([]byte("pgfault 12\noom_kill 3\n")); n != 3 {
+		t.Errorf("oom kills %v", n)
+	}
+}
+
+func TestMemTips(t *testing.T) {
+	g := func(id string, mem, swap, limit uint64) MemGroup {
+		kind, name, _ := strings.Cut(id, "/")
+		return MemGroup{ID: id, Kind: kind, Name: name, Mem: mem * mb, Swap: swap * mb, Limit: limit * mb, Self: name == "gate"}
+	}
+	seen := map[string]CtrSample{"db": {}, "web": {}, "gate": {}, "tight": {}}
+	for _, c := range []struct {
+		name string
+		r    MemReport
+		want string
+	}{
+		{"quiet", MemReport{Total: 100, Used: 50, SwapTotal: 100, Groups: []MemGroup{g("container/tight", 50, 0, 100)}}, ""},
+		{"swap full, nobody waits", MemReport{Total: 100, Used: 50, SwapTotal: 100, SwapUsed: 93}, "swap-full:info"},
+		{"swap full and waiting", MemReport{Total: 100, Used: 95, SwapTotal: 100, SwapUsed: 93, Pressure: 30}, "pressure:critical low:warning swap-full:warning"},
+		{"no pressure figure", MemReport{Total: 100, Used: 85, Pressure: -1, OOMKills: 2}, "no-swap:info oom:info"},
+		{"groups", MemReport{Total: 100, Used: 50, SwapTotal: 100, Groups: []MemGroup{
+			g("pm2/7", 250, 800, 0), g("container/web", 100, 210, 0), g("service/x", 1, 900, 0), g("container/gate", 1, 300, 0),
+			g("container/tight", 90, 0, 100), g("container/db", 10, 5, 0)}},
+			"near-limit:warning:container/tight swapped:info:pm2/7 swapped:info:container/web no-limit:info:container/web,container/db"},
+	} {
+		var got []string
+		for _, x := range memTips(&c.r, seen) {
+			s := x.Rule + ":" + x.Level
+			if len(x.Groups) > 0 {
+				s += ":" + strings.Join(x.Groups, ",")
+			}
+			got = append(got, s)
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, s, c.want)
+		}
+	}
+}
+
 func TestCgroupUnit(t *testing.T) {
 	for in, want := range map[string]string{
 		"0::/system.slice/nginx.service":                                         "service nginx",
@@ -144,7 +216,7 @@ func TestCgroupUnit(t *testing.T) {
 }
 
 func TestParseStatusOldKernel(t *testing.T) {
-	p, _, ok := parseStatus([]byte("Name:\tx\nVmRSS:\t2048 kB\nVmSwap:\t1024 kB\n"))
+	p, ok := parseStatus([]byte("Name:\tx\nVmRSS:\t2048 kB\nVmSwap:\t1024 kB\n"))
 	if !ok || p.Mem != 2*mb || p.Swap != mb {
 		t.Errorf("got %+v %v", p, ok)
 	}

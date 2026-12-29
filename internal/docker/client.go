@@ -176,6 +176,8 @@ type ContainerJSON struct {
 			Name string `json:"Name"`
 		} `json:"RestartPolicy"`
 		NetworkMode string `json:"NetworkMode"`
+		Memory      int64  `json:"Memory"`     // limit in bytes, 0 for none
+		MemorySwap  int64  `json:"MemorySwap"` // memory and swap together, -1 for no limit
 	} `json:"HostConfig"`
 	NetworkSettings struct {
 		Networks map[string]Endpoint `json:"Networks"`
@@ -209,6 +211,12 @@ func (c *Client) Action(ctx context.Context, id, action string) error {
 		p += "?t=15"
 	}
 	return c.do(ctx, http.MethodPost, p, nil, nil)
+}
+
+// SetMemory changes a container's memory limit while it runs. swap is the limit on memory
+// and swap together.
+func (c *Client) SetMemory(ctx context.Context, id string, memory, swap int64) error {
+	return c.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/update", map[string]int64{"Memory": memory, "MemorySwap": swap}, nil)
 }
 
 // Remove deletes a stopped container. Volumes are kept.

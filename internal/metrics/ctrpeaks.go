@@ -99,8 +99,8 @@ func (c *Collector) recordCtrPeaks(ctx context.Context, round []CtrSample) {
 	}
 }
 
-// keepsPeaks is false for deploy runners: each is a new, short-lived container.
-func keepsPeaks(ct docker.Container) bool { return ct.Labels[docker.LabelDeploy] == "" }
+// keepsPeaks is false for the gate's own jobs: each is a new, short-lived container.
+func keepsPeaks(ct docker.Container) bool { return !ct.ShortLived() }
 
 // ContainerPeaks returns, per metric, up to n of a container's highest peaks within d.
 // The mem peaks are in bytes.

@@ -131,8 +131,17 @@ func (c *Client) Rename(ctx context.Context, id, name string) error {
 }
 
 // LabelDeploy marks a deploy runner container; its value is the run's ID. Runners are
-// short-lived jobs, not services: the container list and the alerts leave them out.
+// short-lived jobs, not services: the container list and the alerts leave them out (see
+// ShortLived).
 const LabelDeploy = "mg-server-gate.deploy"
+
+// LabelPM2 marks a container that asks the host's PM2 one thing and is removed.
+const LabelPM2 = "mg-server-gate.pm2"
+
+// ShortLived reports whether c is one of the gate's own jobs rather than a service.
+func (c Container) ShortLived() bool {
+	return c.Labels[LabelDeploy] != "" || c.Labels[LabelPM2] != ""
+}
 
 // Kill sends SIGKILL to a running container.
 func (c *Client) Kill(ctx context.Context, id string) error {

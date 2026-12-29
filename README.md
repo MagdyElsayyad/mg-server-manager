@@ -4,7 +4,7 @@
 
 One small container to run Docker servers from the browser: the one it runs on, plus any number of others through **mg-server-gate-agent** (see "Add more servers").
 
-- **Monitor** the host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history. The **Memory** page shows where a server's memory goes: containers, services and their processes, the kernel, file cache and swap.
+- **Monitor** the host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history. The **Memory** page shows where a server's memory goes: containers, PM2 apps, services and their processes, the kernel, file cache and swap. It also suggests what to do, and can restart, stop, start and delete containers and PM2 apps, or give a container a memory limit.
 - **Control containers:** start, stop, restart, remove, live logs and details, plus Docker disk clean-up.
 - **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself. **All domains** lists and edits the domains of every server in one place.
 - **Control nginx:** status, config test, reload, full `nginx -T` view and logs.
@@ -532,6 +532,7 @@ The gate holds the Docker socket, so **anyone who can sign in is effectively roo
 - Domain names, container names, IPs and ports are checked against strict patterns before they reach an nginx file. "Extra nginx directives" is the one free-form field: it may hold blocks of its own but can't close the `location` it is written into or leave a quote open, and `nginx -t` still checks it.
 - The port is bound to `127.0.0.1` by default. `setup -port` publishes it to the internet over plain HTTP: use that only to get started, then switch to an HTTPS domain and set `GATE_BIND=127.0.0.1` again.
 - The container runs with a read-only filesystem, no Linux capabilities and `no-new-privileges`.
+- To control a host's PM2 apps, the gate starts a container for about half a second per request. It runs as the user PM2 runs as, with only that user's PM2 folder mounted (read-only), and no network or capabilities. PM2 also holds each app's environment: only names, ids and states leave that container.
 
 ### Locked out?
 
