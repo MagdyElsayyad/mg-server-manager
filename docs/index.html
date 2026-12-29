@@ -728,7 +728,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
 
 <section class="doc" id="panel">
   <h2>Find your way around<a class="anchor" href="#panel">#</a></h2>
-  <p>The side menu has two groups. The first is about <b>one server</b>: pick it in the server menu at the top, and <span class="ui">Overview</span>, <span class="ui">Containers</span>, <span class="ui">Storage</span>, <span class="ui">Domains</span>, <span class="ui">Nginx</span> and <span class="ui">Alerts</span> show that server, whether it is the core's own or an agent. The second is about <b>the whole gate</b>: <span class="ui">Dashboard</span>, <span class="ui">Servers</span>, <span class="ui">Apps</span> and <span class="ui">Settings</span>.</p>
+  <p>The side menu has two groups. The first is about <b>one server</b>: pick it in the server menu at the top, and <span class="ui">Overview</span>, <span class="ui">Containers</span>, <span class="ui">Storage</span>, <span class="ui">Domains</span>, <span class="ui">Nginx</span> and <span class="ui">Alerts</span> show that server, whether it is the core's own or an agent. The second is about <b>the whole gate</b>: <span class="ui">Dashboard</span>, <span class="ui">Servers</span>, <span class="ui">Apps</span>, <span class="ui">All domains</span> and <span class="ui">Settings</span>.</p>
   <ul>
     <li>Each page has its own address (<code>#/&lt;server&gt;/domains</code>, <code>#/apps/&lt;app id&gt;</code>), so you can bookmark it or open it in another tab.</li>
     <li>The number next to <span class="ui">Alerts</span> counts the selected server's active alerts. A banner says when a server stops answering.</li>
@@ -791,6 +791,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <div class="card"><h3>Enabled</h3><p>Turn off to stop serving the domain without deleting it.</p></div>
   </div>
   <p>Each row shows where it goes and its certificate: days left, issuing, renewal failed, or failed with the reason. <span class="ui">Check DNS</span> tests that every name reaches this server, <span class="ui">Get certificate</span> / <span class="ui">Renew</span> asks Let's Encrypt now, and <span class="ui">Delete</span> stops serving the names and deletes the certificate, leaving the container alone. A banner says when certificates come from Let's Encrypt staging.</p>
+  <p><span class="ui">All domains</span>, under <b>Gate</b>, lists the domains of every server in one place, with the server each one is on and the same actions. Filter by domain, target or server. Sites set up outside the gate are listed below them, view only. A server that is offline is named at the top, because its domains can't be read until it is back.</p>
 
   <h3 id="page-nginx">Nginx<a class="anchor" href="#page-nginx">#</a></h3>
   <p>Which nginx container the gate drives, its version, image, start time, the gate's vhost folder, the address nginx reaches the gate at, and whether the gate's vhosts are loaded. When they aren't, the page shows the steps for this server, filled in with its own folders and container names (see <a href="#existing-nginx">Use an nginx you already run</a>).</p>

@@ -48,6 +48,16 @@ export const api = {
 
 export const current = { id: "local", name: "" };
 export const nodePath = p => `/api/s/${encodeURIComponent(current.id)}${p}`;
+// The same calls for one fixed server, whichever one is current.
+export const nodeOf = id => {
+  const path = p => `/api/s/${encodeURIComponent(id)}${p}`;
+  return {
+    get: p => api.get(path(p)),
+    post: (p, b = {}) => api.post(path(p), b),
+    put: (p, b) => api.put(path(p), b),
+    del: p => api.del(path(p)),
+  };
+};
 export const node = {
   get: p => api.get(nodePath(p)),
   text: p => api.text(nodePath(p)),

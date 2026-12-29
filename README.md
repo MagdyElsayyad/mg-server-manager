@@ -4,7 +4,7 @@ One small container to run Docker servers from the browser: the one it runs on, 
 
 - **Monitor** the host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history.
 - **Control containers:** start, stop, restart, remove, live logs and details, plus Docker disk clean-up.
-- **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself.
+- **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself. **All domains** lists and edits the domains of every server in one place.
 - **Control nginx:** status, config test, reload, full `nginx -T` view and logs.
 - **Alerts** by webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, and certificates about to expire.
 - **Deploy apps from git:** pick a repository and the servers it runs on. The gate checks it out there and runs your deploy command (`docker compose up -d --build` by default), by hand, or on every push to the branch through a webhook or polling. See "Deploy apps from git".

@@ -1,7 +1,7 @@
 import { h, icon } from "./dom.js";
 import { createChart } from "./chart.js";
 import {
-  api, node, nodePath, href, current, ApiError, bytes, rate, pct, duration, ago, daysLeft, toast, fail, busy, confirmDialog, drawer, badge,
+  api, node, nodeOf, nodePath, href, current, ApiError, bytes, rate, pct, duration, ago, daysLeft, toast, fail, busy, confirmDialog, drawer, badge,
   empty, field, check, meter, poll, streamInto,
 } from "./lib.js";
 import { peaksCard } from "./peaks.js";
@@ -275,22 +275,78 @@ function siteTargetText(t) {
   return t.via?.length ? t.via.join(", ") : t.to.replace(/^http:\/\//, "");
 }
 
-// The websites nginx already serves from configs the gate does not own.
-function sitesCard(sites) {
+// Link to a server's own Domains page, for lists that span servers.
+function serverCell(s) {
+  return h("td", {}, h("a", { href: `#/${encodeURIComponent(s.id)}/domains` }, s.name));
+}
+
+// The websites nginx already serves from configs the gate does not own. On the page of
+// all servers each site carries its server.
+function sitesCard(sites, all = false) {
   const name = (s, n) => /^[a-z0-9.-]+$/.test(n) && !n.startsWith(".")
     ? h("a", { href: `${s.https ? "https" : "http"}://${n}`, target: "_blank", rel: "noopener noreferrer" }, n) : n;
   return h("div", { class: "card table-wrap" },
-    h("div", { class: "card-head" }, h("h2", {}, "Other sites on this server's nginx"), h("span", { class: "sub" }, "view only")),
+    h("div", { class: "card-head" }, h("h2", {}, all ? "Other sites on your servers' nginx" : "Other sites on this server's nginx"), h("span", { class: "sub" }, "view only")),
     h("p", { class: "muted small" }, "These were set up outside the gate, which never changes them. To change one, edit its file on the server."),
     h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, "Domain"), h("th", {}, "Goes to"), h("th", {}, "Status"), h("th", {}, "Config file"))),
+      h("thead", {}, h("tr", {}, h("th", {}, "Domain"), all ? h("th", {}, "Server") : null, h("th", {}, "Goes to"), h("th", {}, "Status"), h("th", {}, "Config file"))),
       h("tbody", {}, sites.map(s => h("tr", {},
         h("td", {}, h("div", { class: "cell-main" }, name(s, s.names[0])),
           s.names.length > 1 ? h("div", { class: "cell-sub" }, s.names.slice(1).join(", ")) : null),
+        all ? serverCell(s.server) : null,
         h("td", {}, s.targets.length ? s.targets.map(t => h("div", {}, h("span", { class: "mono" }, siteTargetText(t)),
           t.path !== "/" ? h("span", { class: "muted small" }, ` for ${t.path}`) : null)) : h("span", { class: "muted" }, "–")),
         h("td", {}, s.https ? badge("good", "HTTPS") : badge("idle", "HTTP only")),
         h("td", {}, h("span", { class: "mono small" }, s.file)))))));
+}
+
+const byName = (a, b) => a.names[0].localeCompare(b.names[0]);
+
+function domainsTable(rows, all = false) {
+  return h("div", { class: "card table-wrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "Domain"), all ? h("th", {}, "Server") : null, h("th", {}, "Goes to"), h("th", {}, "Status"), h("th", {}, h("span", { hidden: true }, "Actions")))),
+    h("tbody", {}, rows)));
+}
+
+// One domain with its actions. on is the API of the server that has it (see nodeOf);
+// server is given only where the list spans servers.
+function domainRow(d, on, reload, server) {
+  const name = d.names[0], where = server ? ` on ${server.name}` : "";
+  const act = (text, fn, cls) => h("button", { class: "ghost sm " + (cls || ""), type: "button", "aria-label": `${text} for ${name}${where}`, onclick: e => busy(e.currentTarget, fn) }, text);
+
+  async function probe() {
+    try {
+      const res = await on.post(`/domains/${d.id}/probe`);
+      const bad = res.filter(r => !r.ok);
+      if (!bad.length) toast(`${res.map(r => r.name).join(", ")} reach ${server ? server.name : "this server"}`);
+      else bad.forEach(r => toast(r.error, "error"));
+    } catch (e) { fail(e); }
+  }
+  async function issue() {
+    try { await on.post(`/domains/${d.id}/cert`, {}); toast(`Requesting a certificate for ${name}…`); } catch (e) { fail(e); }
+    reload();
+  }
+  async function del() {
+    if (!await confirmDialog({ title: `Delete ${name}${where}?`, body: "nginx stops serving these names and the certificate is deleted. The container is not touched.", confirm: "Delete domain", danger: true })) return;
+    try { await on.del(`/domains/${d.id}`); toast(`${name} deleted`); } catch (e) { fail(e); }
+    reload();
+  }
+
+  return h("tr", {},
+    h("td", {}, h("div", { class: "cell-main" }, d.enabled
+      ? h("a", { href: `${d.https && d.cert?.state === "valid" ? "https" : "http"}://${name}`, target: "_blank", rel: "noopener noreferrer" }, name)
+      : name),
+      d.names.length > 1 ? h("div", { class: "cell-sub" }, d.names.slice(1).join(", ")) : null),
+    server ? serverCell(server) : null,
+    h("td", {}, h("span", { class: "mono" }, targetText(d)), h("div", { class: "cell-sub" },
+      [d.targetTLS && "upstream HTTPS", d.websockets && "WebSockets", d.allowIPs?.length && `${d.allowIPs.length} allowed IPs`, d.maxBodyMB && `${d.maxBodyMB} MB uploads`].filter(Boolean).join(" · "))),
+    h("td", {}, d.enabled ? certBadge(d) : badge("idle", "Disabled"),
+      d.cert?.error ? h("div", { class: "error-text" }, d.cert.error) : null),
+    h("td", {}, h("div", { class: "actions" },
+      act("Edit", () => editDomain(d, reload, on, where)),
+      act("Check DNS", probe),
+      d.https && d.enabled ? act(d.cert?.state === "valid" ? "Renew" : "Get certificate", issue) : null,
+      act("Delete", del, "danger"))));
 }
 
 export function domains(root) {
@@ -327,46 +383,8 @@ export function domains(root) {
         h("button", { class: "primary", type: "button", onclick: () => editDomain(null, load) }, icon("plus"), "Add domain"))));
       return;
     }
-    const rows = data.domains.slice().sort((a, b) => a.names[0].localeCompare(b.names[0])).map(d => {
-      const act = (text, label, fn, cls) => h("button", { class: "ghost sm " + (cls || ""), type: "button", "aria-label": `${text} for ${d.names[0]}`, onclick: e => busy(e.currentTarget, fn) }, text);
-      return h("tr", {},
-        h("td", {}, h("div", { class: "cell-main" }, d.enabled
-          ? h("a", { href: `${d.https && d.cert?.state === "valid" ? "https" : "http"}://${d.names[0]}`, target: "_blank", rel: "noopener noreferrer" }, d.names[0])
-          : d.names[0]),
-          d.names.length > 1 ? h("div", { class: "cell-sub" }, d.names.slice(1).join(", ")) : null),
-        h("td", {}, h("span", { class: "mono" }, targetText(d)), h("div", { class: "cell-sub" },
-          [d.targetTLS && "upstream HTTPS", d.websockets && "WebSockets", d.allowIPs?.length && `${d.allowIPs.length} allowed IPs`, d.maxBodyMB && `${d.maxBodyMB} MB uploads`].filter(Boolean).join(" · "))),
-        h("td", {}, d.enabled ? certBadge(d) : badge("idle", "Disabled"),
-          d.cert?.error ? h("div", { class: "error-text" }, d.cert.error) : null),
-        h("td", {}, h("div", { class: "actions" },
-          act("Edit", "Edit", () => editDomain(d, load)),
-          act("Check DNS", "Check DNS", () => probe(d)),
-          d.https && d.enabled ? act(d.cert?.state === "valid" ? "Renew" : "Get certificate", "Certificate", () => issue(d)) : null,
-          act("Delete", "Delete", () => del(d), "danger"))));
-    });
-    body.replaceChildren(h("div", { class: "card table-wrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, "Domain"), h("th", {}, "Goes to"), h("th", {}, "Status"), h("th", {}, h("span", { hidden: true }, "Actions")))),
-      h("tbody", {}, rows))));
-  }
-
-  async function probe(d) {
-    try {
-      const res = await node.post(`/domains/${d.id}/probe`);
-      const bad = res.filter(r => !r.ok);
-      if (!bad.length) toast(`${res.map(r => r.name).join(", ")} reach this server`);
-      else bad.forEach(r => toast(r.error, "error"));
-    } catch (e) { fail(e); }
-  }
-
-  async function issue(d) {
-    try { await node.post(`/domains/${d.id}/cert`, {}); toast(`Requesting a certificate for ${d.names[0]}…`); } catch (e) { fail(e); }
-    refresh();
-  }
-
-  async function del(d) {
-    if (!await confirmDialog({ title: `Delete ${d.names[0]}?`, body: "nginx stops serving these names and the certificate is deleted. The container is not touched.", confirm: "Delete domain", danger: true })) return;
-    try { await node.del(`/domains/${d.id}`); toast(`${d.names[0]} deleted`); } catch (e) { fail(e); }
-    load();
+    const on = nodeOf(current.id);
+    body.replaceChildren(domainsTable(data.domains.slice().sort(byName).map(d => domainRow(d, on, refresh))));
   }
 
   // Poll fast while a certificate is being issued, slowly otherwise.
@@ -382,7 +400,119 @@ export function domains(root) {
   return () => { stopped = true; clearTimeout(timer); stopSites(); };
 }
 
-async function editDomain(d, done) {
+// ---- All domains: every server's, in one list ---------------------------------------
+
+export function allDomains(root) {
+  let list = [], loaded = false, q = "", only = "";
+  const got = {}; // per server id: { domains, staging, error, sites, sitesError, sitesAt }
+  const search = h("input", { type: "search", placeholder: "Filter by domain, target or server", "aria-label": "Filter domains", oninput: e => { q = e.target.value.trim().toLowerCase(); render(); } });
+  search.style.width = "260px";
+  const pick = h("select", { "aria-label": "Server", hidden: true, onchange: e => { only = e.target.value; render(); } });
+  pick.style.width = "auto";
+  const count = h("span", { class: "sub" });
+  const notes = h("div", { class: "stack" }), body = h("div", {}), others = h("div", {});
+  root.append(h("div", { class: "page" },
+    h("div", { class: "page-head" }, h("h1", {}, "All domains"), count, h("span", { class: "spacer" }), search, pick),
+    notes, body, others));
+  body.append(h("p", { class: "muted" }, "Loading domains…"));
+
+  // Rebuilt only when the servers change, so a poll does not close an open dropdown.
+  let pickKey = "";
+  function renderPick() {
+    const key = JSON.stringify(list.map(s => [s.id, s.name]));
+    if (key === pickKey) return;
+    pickKey = key;
+    if (!list.some(s => s.id === only)) only = "";
+    pick.replaceChildren(h("option", { value: "" }, "All servers"), ...list.map(s => h("option", { value: s.id }, s.name)));
+    pick.value = only;
+    pick.hidden = list.length < 2;
+  }
+
+  function render() {
+    renderPick();
+    const servers = list.filter(s => !only || s.id === only);
+    const match = (s, names, target) => !q || [...names, target, s.name].some(t => t.toLowerCase().includes(q));
+    const all = servers.flatMap(s => (got[s.id]?.domains || []).map(d => ({ d, s })));
+    const shown = all.filter(({ d, s }) => match(s, d.names, targetText(d))).sort((a, b) => byName(a.d, b.d));
+    const waiting = servers.some(s => !got[s.id]?.domains && !got[s.id]?.error);
+    const read = servers.filter(s => got[s.id]?.domains).length;
+    count.textContent = loaded ? (shown.length === all.length ? `${all.length} on ${read} server${read === 1 ? "" : "s"}` : `${shown.length} of ${all.length}`) : "";
+
+    const failed = servers.filter(s => got[s.id]?.error), staging = servers.filter(s => got[s.id]?.staging);
+    notes.replaceChildren(...[
+      failed.length ? h("div", { class: "callout warning" }, h("p", {}, "The domains of these servers are not listed:"),
+        failed.map(s => h("p", { class: "small" }, `${s.name}: ${got[s.id].error}`))) : null,
+      staging.length ? h("div", { class: "callout warning" }, h("p", {}, `Certificates on ${staging.map(s => s.name).join(", ")} come from Let's Encrypt staging. Browsers will not trust them.`)) : null,
+    ].filter(Boolean));
+    notes.hidden = !notes.childNodes.length;
+
+    if (shown.length) body.replaceChildren(domainsTable(shown.map(({ d, s }) => domainRow(d, nodeOf(s.id), refresh, s)), true));
+    else if (all.length) body.replaceChildren(h("div", { class: "card" }, empty("No domains match", "Change the filter.")));
+    else if (waiting) body.replaceChildren(h("p", { class: "muted" }, "Loading domains…"));
+    else if (failed.length) body.replaceChildren();
+    else body.replaceChildren(h("div", { class: "card" }, empty("No domains yet", "Open a server's Domains page to add one.",
+      h("a", { class: "btn", href: `#/${encodeURIComponent(only || "local")}/domains` }, "Open Domains"))));
+
+    const sites = servers.flatMap(s => (got[s.id]?.sites || []).map(x => ({ ...x, server: s })))
+      .filter(x => match(x.server, x.names, x.targets.map(siteTargetText).join(" "))).sort(byName);
+    const unread = servers.filter(s => got[s.id]?.sitesError);
+    others.replaceChildren(...[
+      sites.length ? sitesCard(sites, true) : null,
+      ...unread.map(s => h("p", { class: "muted small" }, `Could not read the other sites on ${s.name}'s nginx: ${got[s.id].sitesError}`)),
+    ].filter(Boolean));
+  }
+
+  let timer = null, stopped = false, run = 0;
+
+  async function loadServer(s, mine) {
+    const x = got[s.id] ||= {};
+    if (!s.local && !s.status.online) {
+      got[s.id] = { error: s.status.paired ? "offline" : "its agent is not linked yet" };
+      return;
+    }
+    const on = nodeOf(s.id);
+    try {
+      const r = await on.get("/domains");
+      if (mine !== run) return;
+      x.domains = r.domains; x.staging = r.acmeStaging; x.error = "";
+    } catch (e) {
+      if (mine !== run) return;
+      got[s.id] = { error: e.message };
+      return;
+    }
+    // Reading these makes nginx print its whole config, so do it once a minute.
+    if (x.sitesAt && Date.now() - x.sitesAt < 60000) return;
+    x.sitesAt = Date.now();
+    on.get("/nginx/sites").then(r => { x.sites = r.sites; x.sitesError = ""; },
+      e => { x.sites = []; x.sitesError = e.status === 404 ? "" : e.message; }) // 404: an agent from before this list
+      .then(() => { if (!stopped) render(); });
+  }
+
+  // Each server shows as soon as it answers. A newer refresh takes over from an older one.
+  async function refresh() {
+    clearTimeout(timer);
+    if (stopped) return;
+    const mine = ++run;
+    try {
+      const r = await api.get("/api/servers");
+      if (stopped || mine !== run) return;
+      list = r.servers; loaded = true;
+      await Promise.all(list.map(s => loadServer(s, mine).then(() => { if (!stopped && mine === run) render(); })));
+    } catch (e) {
+      if (!stopped && !loaded) body.replaceChildren(h("p", { class: "error-text" }, e.message));
+      if (!(e instanceof ApiError)) console.warn(e);
+    }
+    if (stopped || mine !== run) return;
+    const pending = list.some(s => got[s.id]?.domains?.some(d => d.cert?.state === "pending"));
+    const next = () => { if (document.hidden) timer = setTimeout(next, 3000); else refresh(); };
+    timer = setTimeout(next, pending ? 3000 : 20000);
+  }
+  refresh();
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
+// on is the API of the server the domain is on; where names it in the title.
+async function editDomain(d, done, on = nodeOf(current.id), where = "") {
   const isNew = !d;
   d = d || { names: [], targetKind: "container", targetHost: "", targetPort: 80, https: true, forceHTTPS: true, websockets: true, maxBodyMB: 50, allowIPs: [], extra: "", enabled: true };
   let kind = d.targetKind;
@@ -419,7 +549,7 @@ async function editDomain(d, done) {
   force.disabled = !https.checked;
 
   let targets = [];
-  node.get("/targets").then(list => {
+  on.get("/targets").then(list => {
     targets = list;
     ctrSel.replaceChildren(h("option", { value: "" }, "Choose a container"),
       ...list.map(t => h("option", { value: t.name }, `${t.name}${t.state !== "running" ? ` (${t.state})` : ""}${t.ports.length ? " · " + t.ports.join(", ") : ""}`)));
@@ -440,7 +570,7 @@ async function editDomain(d, done) {
       const list = names.value.split(/[\s,]+/).filter(Boolean);
       if (!list.length) return conflictBox.replaceChildren();
       try {
-        const r = await node.post("/domains/conflicts", { names: list });
+        const r = await on.post("/domains/conflicts", { names: list });
         conflictBox.replaceChildren(r.conflicts.length ? h("div", { class: "callout warning" },
           h("p", {}, "Another nginx config already serves these names. nginx will use whichever it loads first, so remove the old one or expect warnings:"),
           r.conflicts.map(c => h("p", { class: "mono small" }, c))) : "");
@@ -465,7 +595,7 @@ async function editDomain(d, done) {
         h("div", { class: "stack" }, h("p", { class: "muted small" }, "Added inside the domain's location block. nginx checks them before anything goes live."), extra)),
       check("Enabled", enabled, "Turn off to stop serving the domain without deleting it.")),
     err, out, h("div", { class: "form-actions" }, h("button", { type: "button", onclick: () => dr.close() }, "Cancel"), save));
-  const dr = drawer(isNew ? "Add domain" : `Edit ${d.names[0]}`, form);
+  const dr = drawer(isNew ? "Add domain" : `Edit ${d.names[0]}${where}`, form);
 
   form.addEventListener("submit", async e => {
     e.preventDefault();
@@ -482,8 +612,8 @@ async function editDomain(d, done) {
     };
     await busy(save, async () => {
       try {
-        if (isNew) await node.post("/domains", payload);
-        else await node.put(`/domains/${d.id}`, payload);
+        if (isNew) await on.post("/domains", payload);
+        else await on.put(`/domains/${d.id}`, payload);
         toast(payload.https && payload.enabled ? `${payload.names[0]} is live. Requesting its certificate…` : `${payload.names[0]} saved`);
         dr.close();
         done();

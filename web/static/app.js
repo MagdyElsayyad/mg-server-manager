@@ -21,6 +21,7 @@ const GLOBAL_ROUTES = {
   dashboard: ["Dashboard", dashboard],
   servers: ["Servers", servers],
   apps: ["Apps", apps],
+  "all-domains": ["All domains", pages.allDomains, "domains"], // #/domains is an old link to the core's own
   settings: ["Settings", pages.settings],
 };
 
@@ -68,10 +69,10 @@ let navLinks = {}, hostEl = null, alertCount = null, switcher = null, offlineBox
 
 function shell() {
   navLinks = {};
-  const link = (k, label) => { const a = h("a", { href: "#/" + k }, icon(k), label); navLinks[k] = a; return a; };
+  const link = (k, label, ic = k) => { const a = h("a", { href: "#/" + k }, icon(ic), label); navLinks[k] = a; return a; };
   switcher = h("select", { "aria-label": "Server", class: "switcher", onchange: e => { location.hash = `#/${encodeURIComponent(e.target.value)}/${currentPage()}`; } });
   const nodeNav = h("nav", { class: "nav", "aria-label": "This server" }, Object.entries(NODE_ROUTES).map(([k, [label]]) => link(k, label)));
-  const globalNav = h("nav", { class: "nav", "aria-label": "Gate" }, Object.entries(GLOBAL_ROUTES).map(([k, [label]]) => link(k, label)));
+  const globalNav = h("nav", { class: "nav", "aria-label": "Gate" }, Object.entries(GLOBAL_ROUTES).map(([k, [label, , ic]]) => link(k, label, ic)));
   alertCount = h("span", { class: "count", hidden: true });
   navLinks.alerts.append(alertCount);
   hostEl = h("div", { class: "brand-host" });
