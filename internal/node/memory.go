@@ -85,7 +85,7 @@ func checkLimit(limit, swap, used, swapped, total int64) string {
 	case limit < used+used/10:
 		return fmt.Sprintf("the container uses %d MB now: give it at least %d MB, or Docker would kill it", used/mib, (used+used/10)/mib+1)
 	case swap != -1 && swapped > 0 && swap < held+held/10:
-		return fmt.Sprintf("the container holds %d MB, %d MB of it in swap, and this limit leaves room for %d MB of both: give it more, or restart it first", held/mib, swapped/mib, swap/mib)
+		return fmt.Sprintf("the container holds %d MB, %d MB of it in swap: this limit allows %d MB of memory and swap together, and it needs at least %d MB. Give it more, or restart it first", held/mib, swapped/mib, swap/mib, (held+held/10)/mib+1)
 	case total > 0 && limit > total:
 		return "the limit is more than the server has"
 	}
