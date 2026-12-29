@@ -798,7 +798,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><b>Reused connections.</b> nginx keeps connections to your app open between requests. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.</li>
     <li><b>Rate limit.</b> Off by default. A visitor may go over it in bursts of twice the rate (at least 20 requests); beyond that nginx answers 429. Behind Cloudflare the visitor's own IP is counted. Behind another load balancer all visitors share one IP, so leave it off unless your nginx restores the real one.</li>
     <li><b>Your own nginx.</b> The gate doesn't change your nginx.conf. Raise <code>worker_connections</code> and <code>worker_rlimit_nofile</code> there, and set <code>ssl_session_cache</code> in its <code>http</code> block.</li>
-    <li><b>A bundled nginx installed earlier</b> keeps its old nginx.conf. Run <code>setup -force</code> with your original options, then recreate the nginx container.</li>
+    <li><b>The bundled nginx</b> gets a newer nginx.conf with the update of its gate or agent, by a reload that doesn't interrupt traffic. A file you edited is left as it is, and the <span class="ui">Nginx</span> page says so. To take the new one anyway, run <code>setup -force</code> in the same folder, then press <span class="ui">Re-apply and reload</span>.</li>
   </ul>
 
   <h3 id="page-nginx">Nginx<a class="anchor" href="#page-nginx">#</a></h3>

@@ -91,6 +91,7 @@ To do the same on a gate that's already installed, edit `/opt/mg-server-gate/.en
 
 How it works: the server pulls the image it was started from (`GATE_IMAGE`), and when that is newer it starts a short-lived helper container from the new image. The helper stops the gate or agent, creates it again with exactly the same settings on the new image, and waits for its health check. If the new version does not report healthy within two minutes, the helper removes it and starts the previous container again: the row then says **Last update failed**, with the helper's log under **Details**.
 
+- An update also brings the bundled nginx's `nginx.conf` up to date, if it is still exactly as an earlier version wrote it. nginx tests the new file first; if it refuses it, the old one stays. An nginx you run yourself is never changed.
 - A pinned `GATE_IMAGE` tag stays pinned: the panel only installs a newer build of that same tag. Change the tag in `.env` and run `docker compose up -d` to move to another one.
 - A server whose image is built on the server itself (`mg-server-gate:local`) cannot update from the panel. Rebuild it there.
 - Servers still on a version without the **Update** button need one update on the server first.
@@ -298,7 +299,7 @@ You don't add networks to your nginx's compose file. On start, the gate joins ng
 - nginx reuses its connections to your app. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.
 - A domain can limit the **requests per second per visitor**. It is off by default. Bursts of twice the rate (at least 20 requests) are let through; beyond that nginx answers 429. Behind Cloudflare the visitor's own IP is counted. Behind another load balancer all visitors share one IP, so leave it off unless your nginx restores the real one.
 - The gate never edits your own nginx.conf. In it, raise `worker_connections` and `worker_rlimit_nofile`, and set `ssl_session_cache` in the `http { }` block. [deploy/nginx.conf](deploy/nginx.conf) shows the values the bundled nginx uses.
-- A bundled nginx installed earlier keeps its old nginx.conf. Run `setup -force` with your original options (`.env` is kept, `docker-compose.yml` and `nginx.conf` are rewritten), then `docker compose up -d --force-recreate nginx`, which interrupts traffic for a moment.
+- The bundled nginx gets a newer `nginx.conf` with the update of its gate or agent, by a reload that does not interrupt traffic. A file you edited is left as it is, and the Nginx page says so. To take the new one anyway, run `setup -force` in the same folder (`.env` is kept, `docker-compose.yml` and `nginx.conf` are rewritten), then press **Re-apply and reload** on the Nginx page.
 
 ## Give the gate its own address
 

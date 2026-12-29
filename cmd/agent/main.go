@@ -154,6 +154,8 @@ func subcommand(cmd string, args []string) int {
 		return 0
 	case "setup":
 		return setup(args)
+	case nginx.ConfHelperCommand:
+		return nginx.RunConfHelper()
 	case selfupdate.HelperCommand:
 		return selfupdate.Run(args)
 	case "version":

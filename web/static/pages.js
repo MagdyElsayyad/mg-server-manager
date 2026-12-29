@@ -683,12 +683,15 @@ export function nginx(root) {
     status.replaceChildren(...[
       h("div", { class: "row" }, s.running ? badge("good", "Running") : badge("critical", s.state || "Not found"), h("span", { class: "cell-main" }, s.container), s.version ? h("span", { class: "muted" }, s.version) : null),
       s.error ? h("div", { class: "callout critical" }, h("p", {}, s.error)) : null,
+      s.confError && s.confState !== "current" ? h("div", { class: "callout warning" }, h("p", {}, "nginx.conf could not be updated. nginx keeps running with the previous one. Press Re-apply and reload to try again."), h("p", { class: "small" }, s.confError)) : null,
       s.running && !s.included ? nginxSetupSteps(s, e => busy(e.currentTarget, () => load().catch(fail))) : null,
       h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {},
         kv("Image", s.image || "–"),
         kv("Started", s.startedAt ? `${new Date(s.startedAt).toLocaleString()} (${ago(s.startedAt)})` : "–"),
         kv("Gate vhost folder", h("span", { class: "mono" }, s.vhostDir)),
         kv("nginx reaches the gate at", h("span", { class: "mono" }, s.gateUpstream || "not linked yet")),
+        s.confState ? kv("nginx.conf", { current: "Up to date", outdated: "From an earlier version",
+          edited: "Edited on the server, so updates leave it as it is" }[s.confState] || s.confState) : null,
         kv("Gate vhosts loaded", s.included ? "Yes" : "No"))))].filter(Boolean));
   }
   load().catch(fail);

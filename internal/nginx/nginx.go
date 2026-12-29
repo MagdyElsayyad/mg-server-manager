@@ -40,6 +40,7 @@ type Manager struct {
 	mu       sync.Mutex
 	upMu     sync.RWMutex
 	upstream string
+	confErr  string // why the bundled nginx.conf could not be updated
 }
 
 func New(cfg *config.Config, dc *docker.Client) *Manager {
@@ -504,6 +505,10 @@ type Status struct {
 	ComposeDir     string `json:"composeDir"`
 	ComposeService string `json:"composeService"`
 	HostConfFile   string `json:"hostConfFile"`
+	// The bundled nginx.conf: current, outdated or edited ("" for the user's own nginx),
+	// and why the last try to update it failed.
+	ConfState string `json:"confState"`
+	ConfError string `json:"confError"`
 }
 
 // nginxVhostDir is where nginx must see the gate's vhost folder: the include line
@@ -513,8 +518,9 @@ const nginxVhostDir = "/etc/nginx/gate.d"
 func (m *Manager) Status(ctx context.Context) Status {
 	s := Status{Container: m.cfg.NginxContainer, VhostDir: m.cfg.VhostDir, Upstream: m.GateUpstream(),
 		NginxVhostDir: nginxVhostDir, NginxCertDir: m.cfg.NginxCertDir}
+	var self *docker.ContainerJSON
 	if host, err := os.Hostname(); err == nil {
-		if self, err := m.dc.Inspect(ctx, host); err == nil {
+		if self, err = m.dc.Inspect(ctx, host); err == nil {
 			s.Gate = strings.TrimPrefix(self.Name, "/")
 			for _, mt := range self.Mounts {
 				switch filepath.Clean(mt.Destination) {
@@ -548,6 +554,14 @@ func (m *Manager) Status(ctx context.Context) Status {
 		return s
 	}
 	s.Version = m.version(ctx)
+	if self != nil && m.bundledConf(ng, self) != "" {
+		if b, err := m.readConf(ctx); err == nil {
+			s.ConfState = confState(b)
+		}
+		m.upMu.RLock()
+		s.ConfError = m.confErr
+		m.upMu.RUnlock()
+	}
 	if dump, err := m.Dump(ctx); err == nil {
 		s.Included = strings.Contains(dump, commonFile)
 	} else {

@@ -181,6 +181,9 @@ func linkNginx(ctx context.Context, ng *nginx.Manager, apply func(context.Contex
 		if err == nil {
 			if err = apply(ctx); err == nil {
 				log.Printf("nginx: ready, gate reachable at %s", ng.GateUpstream())
+				if err := ng.UpdateConf(ctx); err != nil {
+					log.Printf("nginx: %v", err) // the old file keeps working
+				}
 				return id
 			}
 		}
