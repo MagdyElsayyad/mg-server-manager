@@ -49,7 +49,7 @@ type MemGroup struct {
 	Name   string    `json:"name"`             // for a PM2 app its command: PM2 itself knows the name
 	Limit  uint64    `json:"limit,omitempty"`  // the container's memory limit, if it has one
 	App    int       `json:"app,omitempty"`    // the PM2 app's process, the one PM2 started
-	Daemon int       `json:"daemon,omitempty"`  // the PM2 daemon that started it
+	Daemon int       `json:"daemon,omitempty"` // the PM2 daemon that started it
 	Self   bool      `json:"self,omitempty"`   // the gate or agent itself
 	Mem    uint64    `json:"mem"`              // private memory of its processes, plus Shared
 	Swap   uint64    `json:"swap"`
