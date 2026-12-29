@@ -155,6 +155,7 @@ type Collector struct {
 	containers []docker.Container
 	listErr    error
 	peaks      Peaks
+	ctrPeaks   map[string]*ctrPeaks // by container name
 	// OnSample runs after each host sample, outside the lock (alerts hook in here).
 	OnSample func()
 	// PeaksPaused, when set, is asked before a new peak is recorded; true drops it.
@@ -173,6 +174,7 @@ func NewCollector(h *HostReader, dc *docker.Client, interval time.Duration, path
 		hostRecent: Series{Cap: recent},
 		hostLong:   Series{Cap: 7 * 24 * 3600 / bucket},
 		ctrs:       map[string]*ctrHist{},
+		ctrPeaks:   map[string]*ctrPeaks{},
 		latestCtr:  map[string]CtrSample{},
 		prev:       map[string]ctrPrev{},
 	}
@@ -292,6 +294,8 @@ func (c *Collector) sampleContainers(ctx context.Context) {
 	list := c.refreshList(ctx)
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
+	var rmu sync.Mutex
+	var round []CtrSample
 	for _, ct := range list {
 		if ct.State != "running" {
 			continue
@@ -307,14 +311,21 @@ func (c *Collector) sampleContainers(ctx context.Context) {
 			if err != nil {
 				return
 			}
-			c.recordCtr(ct, st)
+			if s, ok := c.recordCtr(ct, st); ok && keepsPeaks(ct) {
+				rmu.Lock()
+				round = append(round, s)
+				rmu.Unlock()
+			}
 		}(ct)
 	}
 	wg.Wait()
+	c.recordCtrPeaks(ctx, round)
 	c.prune(list)
 }
 
-func (c *Collector) recordCtr(ct docker.Container, st *docker.Stats) {
+// recordCtr adds a sample to a container's history. ok is false for its first sample,
+// which has nothing to measure CPU and traffic against.
+func (c *Collector) recordCtr(ct docker.Container, st *docker.Stats) (s CtrSample, ok bool) {
 	now := time.Now()
 	var rx, tx uint64
 	for _, n := range st.Networks {
@@ -323,7 +334,7 @@ func (c *Collector) recordCtr(ct docker.Container, st *docker.Stats) {
 	}
 	cur := ctrPrev{t: now, cpu: st.CPUStats.CPUUsage.TotalUsage, sys: st.CPUStats.SystemUsage, rx: rx, tx: tx}
 	name := ct.Name()
-	s := CtrSample{ID: ct.ID, Name: name, T: now.Unix(), Mem: st.MemUsed(), MemLimit: st.MemoryStats.Limit}
+	s = CtrSample{ID: ct.ID, Name: name, T: now.Unix(), Mem: st.MemUsed(), MemLimit: st.MemoryStats.Limit}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -352,9 +363,11 @@ func (c *Collector) recordCtr(ct docker.Container, st *docker.Stats) {
 		h.Recent.Add(p)
 		h.Agg.add(p, &h.Long)
 	}
+	return s, had
 }
 
-// prune drops data for containers that are gone (stats) or unseen for a day (history).
+// prune drops data for containers that are gone (stats), unseen for a day (history) or
+// for a week (peaks).
 func (c *Collector) prune(list []docker.Container) {
 	alive := map[string]bool{}
 	names := map[string]bool{}
@@ -380,6 +393,12 @@ func (c *Collector) prune(list []docker.Container) {
 	for n, h := range c.ctrs {
 		if h.LastSeen < cut {
 			delete(c.ctrs, n)
+		}
+	}
+	cut = time.Now().Unix() - ctrPeakKeep
+	for n, p := range c.ctrPeaks {
+		if p.last() < cut {
+			delete(c.ctrPeaks, n)
 		}
 	}
 }
@@ -435,7 +454,7 @@ func (c *Collector) PeakList(d time.Duration, n int) map[string][]Peak {
 	return c.peaks.Top(d, n)
 }
 
-// ClearPeaks forgets every recorded peak, so recording starts over from now.
+// ClearPeaks forgets the host's recorded peaks, so recording starts over from now.
 // It saves at once so a restart does not bring the old peaks back.
 func (c *Collector) ClearPeaks() {
 	c.mu.Lock()
@@ -471,16 +490,17 @@ func (c *Collector) HostAvg(field int, d time.Duration) (float64, bool) {
 // ---- persistence ------------------------------------------------------------
 
 type saved struct {
-	HostRecent Series              `json:"hostRecent"`
-	HostLong   Series              `json:"hostLong"`
-	HostAgg    agg                 `json:"hostAgg"`
-	Ctrs       map[string]*ctrHist `json:"ctrs"`
-	Peaks      *Peaks              `json:"peaks,omitempty"`
+	HostRecent Series               `json:"hostRecent"`
+	HostLong   Series               `json:"hostLong"`
+	HostAgg    agg                  `json:"hostAgg"`
+	Ctrs       map[string]*ctrHist  `json:"ctrs"`
+	Peaks      *Peaks               `json:"peaks,omitempty"`
+	CtrPeaks   map[string]*ctrPeaks `json:"ctrPeaks,omitempty"`
 }
 
 func (c *Collector) save() {
 	c.mu.RLock()
-	b, err := json.Marshal(saved{c.hostRecent, c.hostLong, c.hostAgg, c.ctrs, &c.peaks})
+	b, err := json.Marshal(saved{c.hostRecent, c.hostLong, c.hostAgg, c.ctrs, &c.peaks, c.ctrPeaks})
 	c.mu.RUnlock()
 	if err != nil {
 		log.Printf("metrics: encode: %v", err)
@@ -531,6 +551,11 @@ func (c *Collector) load() {
 	c.hostAgg = s.HostAgg
 	if s.Peaks != nil {
 		c.peaks.restore(*s.Peaks)
+	}
+	for n, p := range s.CtrPeaks {
+		if p != nil {
+			c.ctrPeaks[n] = p
+		}
 	}
 	for n, h := range s.Ctrs {
 		if h == nil {

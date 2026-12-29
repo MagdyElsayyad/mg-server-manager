@@ -4,7 +4,7 @@ import {
   api, node, nodeOf, nodePath, href, current, ApiError, bytes, rate, pct, duration, ago, daysLeft, toast, fail, busy, confirmDialog, drawer, badge,
   empty, field, check, meter, poll, streamInto,
 } from "./lib.js";
-import { peaksCard } from "./peaks.js";
+import { peaksCard, containerPeaks, clearContainerPeaks } from "./peaks.js";
 import { serverApps } from "./apps.js";
 
 const RANGES = [["1h", "1 hour"], ["6h", "6 hours"], ["24h", "24 hours"], ["168h", "7 days"]];
@@ -120,7 +120,8 @@ export function containers(root) {
   search.style.width = "240px";
 
   root.append(h("div", { class: "page" },
-    pageHead("Containers", null, search, segmented([["all", "All"], ["running", "Running"], ["stopped", "Stopped"]], filter, v => { filter = v; render(); })),
+    pageHead("Containers", null, search, segmented([["all", "All"], ["running", "Running"], ["stopped", "Stopped"]], filter, v => { filter = v; render(); }),
+      h("button", { type: "button", class: "ghost sm", title: "Clear the recorded peaks of every container on this server", onclick: e => clearContainerPeaks(e.currentTarget) }, "Clear peaks")),
     countEl,
     h("div", { class: "card table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Container"), h("th", {}, "State"), h("th", { class: "num" }, "CPU"),
@@ -221,8 +222,9 @@ async function details(c) {
   const cpu = createChart({ title: "CPU (share of the whole host)", series: [{ name: "CPU" }], format: pct });
   const mem = createChart({ title: "Memory", series: [{ name: "Memory" }], format: bytes });
   const seg = segmented([["1h", "1 hour"], ["24h", "24 hours"]], range, v => { range = v; loadCharts(); });
+  const peaks = containerPeaks(c.name);
   const d = drawer(c.name, h("div", { class: "row" }, ctrState(c), h("span", { class: "muted" }, c.image)), info,
-    h("div", { class: "row" }, h("span", { class: "muted small" }, "History"), seg), h("div", { class: "card" }, cpu.el), h("div", { class: "card" }, mem.el));
+    h("div", { class: "row" }, h("span", { class: "muted small" }, "History"), seg), h("div", { class: "card" }, cpu.el), h("div", { class: "card" }, mem.el), peaks.el);
   async function loadCharts() {
     const m = await node.get(`/metrics/container/${encodeURIComponent(c.name)}?range=${range}`);
     const t = m.points.map(r => r[0]);
@@ -231,7 +233,8 @@ async function details(c) {
     mem.update(t, [m.points.map(r => r[2])], last ? bytes(last[2]) + " now" : "");
   }
   const stop = poll(loadCharts, 30000);
-  d.onClose(() => { stop(); cpu.destroy(); mem.destroy(); });
+  const stopPeaks = poll(peaks.refresh, 60000);
+  d.onClose(() => { stop(); stopPeaks(); cpu.destroy(); mem.destroy(); });
   try {
     const x = await node.get(`/containers/${encodeURIComponent(c.id)}`);
     const kv = (k, v) => h("tr", {}, h("th", {}, k), h("td", {}, v || h("span", { class: "muted" }, "–")));

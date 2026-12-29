@@ -112,28 +112,33 @@ func (p *Peaks) Top(d time.Duration, n int) map[string][]Peak {
 				list = append(list, *pk)
 			}
 		}
-		sort.SliceStable(list, func(i, j int) bool { return list[i].V > list[j].V })
-		// A burst that spans a bucket boundary lands in both buckets, seconds
-		// apart; peaks under a minute apart are taken as one event.
-		var keep []Peak
-		for _, pk := range list {
-			near := false
-			for _, k := range keep {
-				if abs(pk.T-k.T) < 60 {
-					near = true
-					break
-				}
-			}
-			if !near {
-				keep = append(keep, pk)
-				if len(keep) == n {
-					break
-				}
-			}
-		}
-		out[m] = nonNilPeaks(keep)
+		out[m] = highest(list, n)
 	}
 	return out
+}
+
+// highest sorts list and returns up to n peaks, highest first, never nil.
+func highest(list []Peak, n int) []Peak {
+	sort.SliceStable(list, func(i, j int) bool { return list[i].V > list[j].V })
+	// A burst that spans a bucket boundary lands in both buckets, seconds
+	// apart; peaks under a minute apart are taken as one event.
+	keep := []Peak{}
+	for _, pk := range list {
+		near := false
+		for _, k := range keep {
+			if abs(pk.T-k.T) < 60 {
+				near = true
+				break
+			}
+		}
+		if !near {
+			keep = append(keep, pk)
+			if len(keep) == n {
+				break
+			}
+		}
+	}
+	return keep
 }
 
 func abs(x int64) int64 {
@@ -141,13 +146,6 @@ func abs(x int64) int64 {
 		return -x
 	}
 	return x
-}
-
-func nonNilPeaks(p []Peak) []Peak {
-	if p == nil {
-		return []Peak{}
-	}
-	return p
 }
 
 func (p *Peaks) restore(s Peaks) {

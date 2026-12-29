@@ -371,6 +371,30 @@ func (s *Node) getContainerMetrics(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"fields": metrics.ContainerFields, "points": nonNil(s.col.ContainerHistory(name, d))})
 }
 
+// getContainerPeaks lists a container's highest CPU, memory and network moments.
+func (s *Node) getContainerPeaks(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !validID(w, name) {
+		return
+	}
+	d := parseRange(r, 24*time.Hour, 7*24*time.Hour)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"range": d.Seconds(), "peaks": s.col.ContainerPeaks(name, d, 3)})
+}
+
+func (s *Node) deleteContainerPeaks(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !validID(w, name) {
+		return
+	}
+	s.col.ClearContainerPeaks(name)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Node) deleteAllContainerPeaks(w http.ResponseWriter, r *http.Request) {
+	s.col.ClearContainerPeaks("")
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func nonNil(p []metrics.Point) []metrics.Point {
 	if p == nil {
 		return []metrics.Point{}

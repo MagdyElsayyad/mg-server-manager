@@ -466,6 +466,9 @@ dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
 .procs { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .procs .cell-sub { max-width: 52ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* a scrolling table must not shrink to a sliver when the drawer is full */
+.drawer .panel-body > .table-wrap { min-height: max-content; }
+
 /* storage page: folders inside a folder */
 .compare tr.sub-row td:first-child { padding-left: 28px; }
 .compare tr.sub-row .cell-main { color: var(--text-2); font-weight: 400; }

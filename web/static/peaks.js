@@ -1,5 +1,5 @@
 import { h } from "./dom.js";
-import { api, ApiError, bytes, rate, pct, ago, drawer, empty, toast, fail, busy, confirmDialog } from "./lib.js";
+import { api, node, ApiError, bytes, rate, pct, ago, drawer, empty, toast, fail, busy, confirmDialog } from "./lib.js";
 
 // ---- Peak usage: the busiest moments per server, and what was busy then ----------
 
@@ -99,6 +99,63 @@ export function peaksCard(servers, isOnline, { single = false } = {}) {
   }
 
   return { el, refresh, destroy: () => { seq++; } };
+}
+
+// clearContainerPeaks forgets the peaks of one container on the current server, or of
+// all its containers without a name. Returns whether they were cleared.
+export async function clearContainerPeaks(btn, name) {
+  if (!await confirmDialog({ title: `Clear peaks of ${name || "every container"}?`, danger: true, confirm: "Clear peaks",
+    body: "The recorded peaks, for all ranges, are deleted. Recording starts again from now. The server's own peaks are kept." })) return false;
+  let done = false;
+  await busy(btn, async () => {
+    try {
+      await node.del(name ? `/metrics/container/${encodeURIComponent(name)}/peaks` : "/metrics/containers/peaks");
+      toast("Peaks cleared");
+      done = true;
+    } catch (e) {
+      fail(e instanceof ApiError && e.status === 404 ? new Error("Update this server's agent to clear container peaks") : e);
+    }
+  });
+  return done;
+}
+
+// containerPeaks(name) is the peaks card of one container on the current server.
+// Returns { el, refresh }.
+export function containerPeaks(name) {
+  let range = "24h", seq = 0;
+  const body = h("div", {}, h("p", { class: "muted" }, "Loading…"));
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Peak range" });
+  const renderSeg = () => seg.replaceChildren(...PEAK_RANGES.map(([k, label]) =>
+    h("button", { type: "button", "aria-pressed": String(k === range), onclick: () => { range = k; renderSeg(); refresh(); } }, label)));
+  renderSeg();
+  const value = (m, p) => m.key === "mem" ? bytes(p.v, true) : m.value(p); // a container's memory peak is in bytes
+
+  async function refresh() {
+    const my = ++seq;
+    try {
+      const { peaks } = await node.get(`/metrics/container/${encodeURIComponent(name)}/peaks?range=${range}`);
+      if (my !== seq) return;
+      body.replaceChildren(h("div", { class: "table-wrap" }, h("table", { class: "peak-list" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Resource"), h("th", {}, "Highest"), h("th", {}, "Next highest"))),
+        h("tbody", {}, METRICS.map(m => {
+          const [top, ...rest] = peaks[m.key] || [];
+          return h("tr", {}, h("td", {}, m.label),
+            h("td", {}, top ? [h("strong", {}, value(m, top)), h("div", { class: "cell-sub", title: new Date(top.t * 1000).toLocaleString() }, `${when(top.t)} · ${ago(top.t)}`)]
+              : h("span", { class: "muted" }, "No peak yet")),
+            h("td", {}, rest.length ? rest.map(p => h("div", { class: "small" }, value(m, p), h("span", { class: "muted" }, ` · ${when(p.t)}`))) : h("span", { class: "muted" }, "–")));
+        })))));
+    } catch (e) {
+      if (my !== seq) return;
+      body.replaceChildren(h("p", { class: "muted" }, e instanceof ApiError && e.status === 404
+        ? "Update this server's agent to record container peaks" : "Could not load peaks: " + (e?.message || e)));
+    }
+  }
+
+  const el = h("div", { class: "card" },
+    h("div", { class: "card-head" }, h("h2", {}, "Peak usage"), h("span", { class: "spacer" }), seg,
+      h("button", { type: "button", class: "ghost sm", onclick: async e => { if (await clearContainerPeaks(e.currentTarget, name)) refresh(); } }, "Clear peaks")),
+    body);
+  return { el, refresh };
 }
 
 function peakCell(m, p) {
