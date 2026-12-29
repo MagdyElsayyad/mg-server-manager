@@ -287,6 +287,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <a href="#server-pages">Pages of one server</a>
     <a class="sub" href="#page-overview">Overview</a>
     <a class="sub" href="#page-containers">Containers</a>
+    <a class="sub" href="#page-memory">Memory</a>
     <a class="sub" href="#page-storage">Storage &amp; clean-up</a>
     <a class="sub" href="#page-domains">Domains</a>
     <a class="sub" href="#page-nginx">Nginx</a>
@@ -360,7 +361,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg></div>
       <h2>Monitor</h2>
-      <p>The host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history.</p>
+      <p>The host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history, and what is using the memory.</p>
     </div>
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div>
@@ -728,7 +729,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
 
 <section class="doc" id="panel">
   <h2>Find your way around<a class="anchor" href="#panel">#</a></h2>
-  <p>The side menu has two groups. The first is about <b>one server</b>: pick it in the server menu at the top, and <span class="ui">Overview</span>, <span class="ui">Containers</span>, <span class="ui">Storage</span>, <span class="ui">Domains</span>, <span class="ui">Nginx</span> and <span class="ui">Alerts</span> show that server, whether it is the core's own or an agent. The second is about <b>the whole gate</b>: <span class="ui">Dashboard</span>, <span class="ui">Servers</span>, <span class="ui">Apps</span>, <span class="ui">All domains</span> and <span class="ui">Settings</span>.</p>
+  <p>The side menu has two groups. The first is about <b>one server</b>: pick it in the server menu at the top, and <span class="ui">Overview</span>, <span class="ui">Containers</span>, <span class="ui">Memory</span>, <span class="ui">Storage</span>, <span class="ui">Domains</span>, <span class="ui">Nginx</span> and <span class="ui">Alerts</span> show that server, whether it is the core's own or an agent. The second is about <b>the whole gate</b>: <span class="ui">Dashboard</span>, <span class="ui">Servers</span>, <span class="ui">Apps</span>, <span class="ui">All domains</span> and <span class="ui">Settings</span>.</p>
   <ul>
     <li>Each page has its own address (<code>#/&lt;server&gt;/domains</code>, <code>#/apps/&lt;app id&gt;</code>), so you can bookmark it or open it in another tab.</li>
     <li>The number next to <span class="ui">Alerts</span> counts the selected server's active alerts. A banner says when a server stops answering.</li>
@@ -772,6 +773,16 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><span class="ui">Details</span>: created and started times, restart policy and count, health, networks and IPs, exposed ports, mounts, its CPU and memory over 1 or 24 hours, and its <b>Peak usage</b>: the highest CPU, memory and network moments in the last hour, 6 hours, 24 hours or 7 days. <span class="ui">Clear peaks</span> there starts that container over; the one at the top of the page does it for every container on the server.</li>
     <li><span class="ui">Remove</span> on a stopped container deletes it and keeps its volumes and image. The gate, its agent and its nginx can't be stopped or removed from here.</li>
   </ul>
+
+  <h3 id="page-memory">Memory<a class="anchor" href="#page-memory">#</a></h3>
+  <p>Where the server's RAM and swap are. A bar splits the total into <b>containers</b>, <b>programs on the host</b>, the <b>kernel</b>, <b>shared and tmpfs</b> (files and shared memory kept in memory), <b>other</b> (what Linux keeps in reserve, device drivers and huge pages), <b>file cache</b> (handed back as soon as a program needs it) and <b>free</b>. A warning appears when swap is 80% full or more.</p>
+  <p>The table below lists containers, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>; no history is kept.</p>
+  <ul>
+    <li><b>Lower than on Containers.</b> This page counts what each program holds for itself. <span class="ui">Containers</span> also counts files a container has read recently, so its numbers are usually higher.</li>
+    <li><b>Programs that fork workers</b>, such as PHP-FPM or Gunicorn, can show more than they really use, because memory the workers still share is counted once for each of them.</li>
+    <li><b>Command lines</b> are shown as the programs were started, so a password passed as an argument can be read here by whoever is signed in.</li>
+  </ul>
+  <p>An agent on an older version can't show this page yet: update it from <span class="ui">Servers</span> first.</p>
 
   <h3 id="page-storage">Storage<a class="anchor" href="#page-storage">#</a></h3>
   <p>Where the server's disk goes: totals, the biggest items (images, volumes, logs, container layers, build cache), each container's own data (layer, log and volumes, plus its image), and every volume and image by size. <span class="ui">Scan folders</span> sizes the host's folders two levels deep; it reads the whole disk, so it can take a minute, and stops after 2 minutes.</p>
