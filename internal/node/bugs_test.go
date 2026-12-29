@@ -57,8 +57,10 @@ func TestDeployRunnersExcludedFromOverviewAndTargets(t *testing.T) {
 	st, _ := store.Open(filepath.Join(t.TempDir(), "state.json"))
 	col := metrics.NewCollector(metrics.NewHostReader("", ""), dc, 15*time.Second, filepath.Join(t.TempDir(), "m.gz"))
 	ctx, cancel := context.WithCancel(context.Background())
-	go col.Run(ctx)
-	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); col.Run(ctx) }()
+	// Run saves its file on the way out: wait for it, or it races the TempDir cleanup.
+	defer func() { cancel(); <-done }()
 
 	// Wait until collector has fetched container list.
 	for range 50 {
