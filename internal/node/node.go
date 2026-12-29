@@ -70,6 +70,7 @@ func (s *Node) Handler() http.Handler {
 	// monitoring
 	m.HandleFunc("GET /overview", s.getOverview)
 	m.HandleFunc("GET /metrics/host", s.getHostMetrics)
+	m.HandleFunc("GET /metrics/memory", s.getMemory)
 	m.HandleFunc("GET /metrics/container/{name}", s.getContainerMetrics)
 	m.HandleFunc("GET /metrics/container/{name}/peaks", s.getContainerPeaks)
 	m.HandleFunc("DELETE /metrics/container/{name}/peaks", s.deleteContainerPeaks)

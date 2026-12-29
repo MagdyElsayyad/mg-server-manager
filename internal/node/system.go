@@ -68,6 +68,11 @@ func (s *Node) getHostMetrics(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"fields": metrics.HostFields, "points": nonNil(s.col.HostHistory(d))})
 }
 
+// getMemory shows what the host's memory holds right now, by container and program.
+func (s *Node) getMemory(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteJSON(w, http.StatusOK, s.col.Memory(s.selfID))
+}
+
 // getPeaks lists the highest CPU, memory and network moments in the range, each
 // with the processes (or, for network, containers) using the most at that time.
 func (s *Node) getPeaks(w http.ResponseWriter, r *http.Request) {

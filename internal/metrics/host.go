@@ -134,7 +134,8 @@ func (h *HostReader) cpu() (cpuTimes, int) {
 	return t, n
 }
 
-func (h *HostReader) mem(s *HostSample) {
+// meminfo returns /proc/meminfo in bytes.
+func (h *HostReader) meminfo() map[string]uint64 {
 	vals := map[string]uint64{}
 	sc := bufio.NewScanner(bytes.NewReader(h.read("meminfo")))
 	for sc.Scan() {
@@ -145,6 +146,11 @@ func (h *HostReader) mem(s *HostSample) {
 		v, _ := strconv.ParseUint(f[1], 10, 64)
 		vals[strings.TrimSuffix(f[0], ":")] = v * 1024
 	}
+	return vals
+}
+
+func (h *HostReader) mem(s *HostSample) {
+	vals := h.meminfo()
 	s.MemTotal = vals["MemTotal"]
 	avail, ok := vals["MemAvailable"]
 	if !ok {
