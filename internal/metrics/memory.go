@@ -23,6 +23,13 @@ import (
 
 const maxGroupProcs = 25
 
+// Any user can start processes that look like a PM2 daemon, and asking each one takes a
+// container, so only so many are asked: a few per user, and a few in all.
+const (
+	maxDaemonsPerUser = 2
+	maxDaemons        = 8
+)
+
 type MemProc struct {
 	PID  int    `json:"pid"`
 	Name string `json:"name"`
@@ -34,16 +41,17 @@ type MemProc struct {
 	shared         uint64
 }
 
-// MemGroup is the processes of one container, PM2 app or systemd service, or, for the
+// MemGroup is the processes of one container, PM2 app or systemd unit, or, for the
 // rest, one login session or program name.
 type MemGroup struct {
-	ID     string    `json:"id"`              // unique in a report
-	Kind   string    `json:"kind"`            // container, pm2, service, session or program
-	Name   string    `json:"name"`            // for a PM2 app its command: PM2 itself knows the name
-	Limit  uint64    `json:"limit,omitempty"` // the container's memory limit, if it has one
-	App    int       `json:"app,omitempty"`   // the PM2 app's process, the one PM2 started
-	Self   bool      `json:"self,omitempty"`  // the gate or agent itself
-	Mem    uint64    `json:"mem"`             // private memory of its processes, plus Shared
+	ID     string    `json:"id"`               // unique in a report
+	Kind   string    `json:"kind"`             // container, pm2, service, user-service, session or program
+	Name   string    `json:"name"`             // for a PM2 app its command: PM2 itself knows the name
+	Limit  uint64    `json:"limit,omitempty"`  // the container's memory limit, if it has one
+	App    int       `json:"app,omitempty"`    // the PM2 app's process, the one PM2 started
+	Daemon int       `json:"daemon,omitempty"`  // the PM2 daemon that started it
+	Self   bool      `json:"self,omitempty"`   // the gate or agent itself
+	Mem    uint64    `json:"mem"`              // private memory of its processes, plus Shared
 	Swap   uint64    `json:"swap"`
 	Shared uint64    `json:"shared"` // memory its processes share, counted once
 	Count  int       `json:"count"`
@@ -203,7 +211,7 @@ func (r *ProcReader) memGroups(names map[string]string, self string) ([]MemGroup
 			g.Name, g.Self = self, true
 		} else if app := pm2App(procs, daemons, pid); app != 0 {
 			// All of PM2's apps share its service, which alone would say little.
-			g.Kind, g.App, g.Name = "pm2", app, strconv.Itoa(app)
+			g.Kind, g.App, g.Daemon, g.Name = "pm2", app, procs[app].ppid, strconv.Itoa(app)
 		} else if g.Kind, g.Name = cgroupUnit(cg); g.Name == "" {
 			g.Kind, g.Name = "program", p.Name
 		}
@@ -241,8 +249,22 @@ func (r *ProcReader) memGroups(names map[string]string, self string) ([]MemGroup
 	slices.SortFunc(out, func(a, b MemGroup) int {
 		return cmp.Or(cmp.Compare(b.Mem+b.Swap, a.Mem+a.Swap), cmp.Compare(a.ID, b.ID))
 	})
-	found := slices.SortedFunc(maps.Values(daemons), func(a, b pm2.Daemon) int { return cmp.Compare(a.PID, b.PID) })
-	return out, found
+	return out, limitDaemons(slices.Collect(maps.Values(daemons)))
+}
+
+// limitDaemons picks the daemons to ask, root's and other system users' first, so one
+// user's many daemons cannot crowd out the rest.
+func limitDaemons(all []pm2.Daemon) []pm2.Daemon {
+	slices.SortFunc(all, func(a, b pm2.Daemon) int { return cmp.Or(cmp.Compare(a.UID, b.UID), cmp.Compare(a.PID, b.PID)) })
+	var out []pm2.Daemon
+	perUser := map[int]int{}
+	for _, d := range all {
+		if len(out) < maxDaemons && perUser[d.UID] < maxDaemonsPerUser {
+			perUser[d.UID]++
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 var pm2Title = regexp.MustCompile(`^PM2 v[^ ]+: God Daemon \((/[^)]*)\)$`)
@@ -341,7 +363,7 @@ func parseStatus(b []byte) (p MemProc, ok bool) {
 	return p, ok
 }
 
-// cgroupUnit names the systemd service or login session in /proc/[pid]/cgroup. Like
+// cgroupUnit names the systemd service, user service or login session in /proc/[pid]/cgroup. Like
 // containerID it looks at path segments, since the path may be relative to the gate's own
 // cgroup ("/../nginx.service").
 func cgroupUnit(b []byte) (kind, name string) {
@@ -353,13 +375,19 @@ func cgroupUnit(b []byte) (kind, name string) {
 		}
 		segs := strings.Split(f[2], "/")
 		slices.Reverse(segs)
-		for _, s := range segs {
+		for i, s := range segs {
 			// user@1000.service holds whatever that user runs outside a service.
 			if strings.HasPrefix(s, "session-") && strings.HasSuffix(s, ".scope") || strings.HasPrefix(s, "user@") {
 				return "session", "Login sessions"
 			}
 			if nm, ok := strings.CutSuffix(s, ".service"); ok && nm != "" {
-				return "service", unescapeUnit(nm)
+				// A service below user@N.service belongs to that user's own systemd, and
+				// its name is whatever that user chose.
+				kind = "service"
+				if slices.ContainsFunc(segs[i+1:], func(p string) bool { return strings.HasPrefix(p, "user@") }) {
+					kind = "user-service"
+				}
+				return kind, unescapeUnit(nm)
 			}
 		}
 	}

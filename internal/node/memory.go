@@ -40,6 +40,11 @@ func (s *Node) postMemoryLimit(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteFail(w, err)
 		return
 	}
+	name := strings.TrimPrefix(c.Name, "/")
+	if s.isSelf(c.ID, name) {
+		httpx.WriteErr(w, http.StatusBadRequest, "the gate cannot limit itself; use docker compose on the server")
+		return
+	}
 	if !c.State.Running {
 		httpx.WriteErr(w, http.StatusBadRequest, "start the container before setting its limit")
 		return
@@ -49,27 +54,38 @@ func (s *Node) postMemoryLimit(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteFail(w, err)
 		return
 	}
-	if msg := checkLimit(in.Memory, int64(st.MemUsed()), int64(s.col.Latest().MemTotal)); msg != "" {
+	var swapped uint64 // Docker's figure leaves out what was moved to swap
+	for _, g := range s.col.Memory(s.selfID).Groups {
+		if g.Kind == "container" && g.Name == name {
+			swapped = g.Swap
+		}
+	}
+	swap := swapLimit(c, in.Memory)
+	if msg := checkLimit(in.Memory, swap, int64(st.MemUsed()), int64(swapped), int64(s.col.Latest().MemTotal)); msg != "" {
 		httpx.WriteErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if err := s.dc.SetMemory(ctx, c.ID, in.Memory, swapLimit(c, in.Memory)); err != nil {
+	if err := s.dc.SetMemory(ctx, c.ID, in.Memory, swap); err != nil {
 		httpx.WriteFail(w, err)
 		return
 	}
-	s.col.SetMemLimit(strings.TrimPrefix(c.Name, "/"), uint64(in.Memory))
+	s.col.SetMemLimit(name, uint64(in.Memory))
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 const mib = 1 << 20
 
-// checkLimit refuses a limit the container would be killed for at once.
-func checkLimit(limit, used, total int64) string {
+// checkLimit refuses a limit the container would be killed for, at once or when it next
+// reads what it has in swap. swap is the new limit on memory and swap together.
+func checkLimit(limit, swap, used, swapped, total int64) string {
+	held := used + swapped
 	switch {
 	case limit < 16*mib:
 		return "the limit must be at least 16 MB"
 	case limit < used+used/10:
 		return fmt.Sprintf("the container uses %d MB now: give it at least %d MB, or Docker would kill it", used/mib, (used+used/10)/mib+1)
+	case swap != -1 && swapped > 0 && swap < held+held/10:
+		return fmt.Sprintf("the container holds %d MB, %d MB of it in swap, and this limit leaves room for %d MB of both: give it more, or restart it first", held/mib, swapped/mib, swap/mib)
 	case total > 0 && limit > total:
 		return "the limit is more than the server has"
 	}
@@ -77,18 +93,24 @@ func checkLimit(limit, used, total int64) string {
 }
 
 // swapLimit keeps the container's swap rule under a new memory limit: none allowed, no
-// limit, or Docker's default of as much swap as memory.
+// limit, an amount of its own, or Docker's default of as much swap as memory.
 func swapLimit(c *docker.ContainerJSON, limit int64) int64 {
 	switch h := c.HostConfig; {
 	case h.MemorySwap == -1:
 		return -1
-	case h.Memory > 0 && h.MemorySwap == h.Memory:
-		return limit
+	case h.Memory > 0 && h.MemorySwap >= h.Memory && h.MemorySwap != 2*h.Memory:
+		return limit + h.MemorySwap - h.Memory
 	}
 	return 2 * limit
 }
 
 // ---- PM2 ----------------------------------------------------------------------------
+
+// Listing has to answer before an agent gives up on the response, after 30 seconds.
+const (
+	pm2ListTimeout = 25 * time.Second
+	pm2EachTimeout = 8 * time.Second
+)
 
 // One helper container at a time, whatever the number of open pages and clicks.
 type pm2State struct{ mu sync.Mutex }
@@ -112,9 +134,14 @@ func (s *Node) getPM2(w http.ResponseWriter, r *http.Request) {
 		Error string    `json:"error,omitempty"`
 	}
 	out := []view{}
+	all, cancel := context.WithTimeout(r.Context(), pm2ListTimeout)
+	defer cancel()
 	for _, d := range s.col.PM2Daemons() {
 		v := view{Daemon: d, Apps: []pm2.App{}}
-		if apps, err := s.callPM2(r.Context(), d, pm2.Request{Action: "list"}); err != nil {
+		ctx, done := context.WithTimeout(all, pm2EachTimeout)
+		apps, err := s.callPM2(ctx, d, pm2.Request{Action: "list"})
+		done()
+		if err != nil {
 			v.Error = err.Error()
 		} else if apps != nil {
 			v.Apps = apps

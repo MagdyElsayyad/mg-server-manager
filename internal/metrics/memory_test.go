@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"servergate/internal/pm2"
 )
 
 const mb = 1024 * 1024
@@ -144,8 +146,27 @@ func TestMemoryPM2Apps(t *testing.T) {
 	if s := strings.Join(got, "; "); s != want {
 		t.Errorf("got  %s\nwant %s", s, want)
 	}
+	if r.Groups[0].Daemon != 100 || r.Groups[1].Daemon != 100 {
+		t.Errorf("apps of the wrong daemon: %+v", r.Groups)
+	}
 	if len(r.PM2) != 1 || r.PM2[0].Home != "/home/me/.pm2" || r.PM2[0].UID != 1000 || r.PM2[0].GID != 1001 || r.PM2[0].PID != 100 {
 		t.Errorf("daemons %+v", r.PM2)
+	}
+}
+
+// The gate asks each daemon from a container of its own, so their number is bounded.
+func TestLimitDaemons(t *testing.T) {
+	all := []pm2.Daemon{{PID: 1, UID: 0}}
+	for i := range 20 {
+		all = append(all, pm2.Daemon{PID: 100 + i, UID: 1000})
+	}
+	all = append(all, pm2.Daemon{PID: 500, UID: 1001})
+	var got []int
+	for _, d := range limitDaemons(all) {
+		got = append(got, d.PID)
+	}
+	if s := fmt.Sprint(got); s != "[1 100 101 500]" {
+		t.Errorf("asked %s", s)
 	}
 }
 
@@ -202,7 +223,7 @@ func TestCgroupUnit(t *testing.T) {
 		"0::/../system-postgresql.slice/postgresql@16-main.service":              "service postgresql@16-main",
 		"0::/system.slice/my\\x2dapp.service/worker":                             "service my-app",
 		"0::/user.slice/user-1000.slice/session-3.scope":                         "session Login sessions",
-		"0::/user.slice/user-1000.slice/user@1000.service/app.slice/web.service": "service web",
+		"0::/user.slice/user-1000.slice/user@1000.service/app.slice/web.service": "user-service web",
 		"12:cpu,cpuacct:/\n1:name=systemd:/system.slice/ssh.service\n0::/":       "service ssh",
 		"0::/user.slice/user-1000.slice/user@1000.service/init.scope":            "session Login sessions",
 		"0::/init.scope": " ",

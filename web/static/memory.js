@@ -15,13 +15,17 @@ const PARTS = [
   ["free", "free", "Free", "Not used for anything"],
 ];
 
-const KIND = { container: "Container", pm2: "PM2 app", service: "Service", session: "SSH and console logins", program: "Program" };
+const KIND = { container: "Container", pm2: "PM2 app", service: "Service", "user-service": "User service", session: "SSH and console logins", program: "Program" };
 
 const LEVEL = { critical: ["critical", "Now"], warning: ["warning", "Watch"], info: ["idle", "Tip"] };
 
 // Services a restart command is not offered for: it would cut the server off, or take
 // every container down with it.
 const CORE_SERVICE = /^(docker|containerd|sshd?|dbus|systemd-.*|networkd-.*|NetworkManager|user@.*|pm2-.*)$/;
+
+// A service's name goes into a command to copy and run as root, so only a plain one does:
+// anything a shell would read, or take for an option, is left out.
+const PLAIN_UNIT = /^[A-Za-z0-9_@.:][A-Za-z0-9_@.:-]*$/;
 
 export function memory(root) {
   let data = null, first = true;
@@ -86,6 +90,7 @@ export function memory(root) {
 
   function appOf(g) {
     for (const d of pm2 || []) {
+      if (d.pid !== g.daemon) continue; // another daemon's word about this process means nothing
       const a = d.apps.find(a => a.pid === g.app);
       if (a) return { daemon: d, ...a };
     }
@@ -249,7 +254,7 @@ export function memory(root) {
       const sum = f => g.procs.reduce((n, p) => n + p[f], 0);
       rows.push(sub(`${rest} smaller process${rest > 1 ? "es" : ""}`, null, Math.max(0, g.mem - g.shared - sum("mem")), Math.max(0, g.swap - sum("swap"))));
     }
-    if (g.kind === "service" && !CORE_SERVICE.test(g.name)) {
+    if (g.kind === "service" && PLAIN_UNIT.test(g.name) && !CORE_SERVICE.test(g.name)) {
       rows.push(h("tr", { class: "sub-row" }, h("td", { colspan: "5", class: "muted small" }, "The gate does not control system services. To restart this one, run on the server: ", h("code", {}, `sudo systemctl restart ${g.name}`))));
     }
     return rows;
