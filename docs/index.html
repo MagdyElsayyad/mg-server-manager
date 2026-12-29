@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MG Server Gate · Documentation</title>
 <meta name="description" content="MG Server Gate: one small container to run Docker servers from the browser. Install, agents, domains, deploys, settings and security.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232370cd'/%3E%3Cpath d='M6 19V9.5l6-3.75 6 3.75V19M10 19v-5h4v5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%233f97f5'/%3E%3Cstop offset='1' stop-color='%231a4fa8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='24' height='24' rx='6' fill='url(%23g)'/%3E%3Cpath d='M4.8 19.2V12a7.2 7.2 0 0 1 14.4 0v7.2h-3.4v-6.4L12 15.9l-3.8-3.1v6.4z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 :root {
   color-scheme: dark;
@@ -248,7 +248,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
 
 <aside class="side" id="side">
   <a class="brand" href="#top">
-    <svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#2370cd"/><path d="M6 19V9.5l6-3.75 6 3.75V19M10 19v-5h4v5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3f97f5"/><stop offset="1" stop-color="#1a4fa8"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#logo-g)"/><path d="M4.8 19.2V12a7.2 7.2 0 0 1 14.4 0v7.2h-3.4v-6.4L12 15.9l-3.8-3.1v6.4z" fill="#fff"/></svg>
     <div><b>MG Server Gate</b><span>Documentation</span></div>
   </a>
   <label class="search">
@@ -786,12 +786,20 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <p><span class="ui">Add domain</span>: one or more names (the first is the main one) and where they go: a <b>container</b> and its port, a <b>host port</b>, or an <b>address</b> (see <a href="#targets">Domain targets</a>). The form warns when another nginx config already serves one of the names. Options:</p>
   <div class="cards">
     <div class="card"><h3>HTTPS</h3><p>A free Let's Encrypt certificate, issued once DNS points here and renewed before it expires. <i>Send HTTP visitors to HTTPS</i> redirects. <i>The app itself serves HTTPS</i> is for the rare app that only speaks HTTPS inside the server.</p></div>
-    <div class="card"><h3>Traffic</h3><p><i>Allow WebSockets</i> (on by default), an <i>upload size limit</i> in MB (0 keeps nginx's default), and <i>Only allow these IPs</i>.</p></div>
+    <div class="card"><h3>Traffic</h3><p><i>Allow WebSockets</i> (on by default), an <i>upload size limit</i> in MB (0 keeps nginx's default), <i>requests per second per visitor</i> (0 for no limit), and <i>Only allow these IPs</i>. See <a href="#high-traffic">High traffic</a>.</p></div>
     <div class="card"><h3>Extra nginx directives</h3><p>Added inside the domain's <code>location</code> block, such as <code>proxy_read_timeout 300s;</code>. nginx checks them before anything goes live.</p></div>
     <div class="card"><h3>Enabled</h3><p>Turn off to stop serving the domain without deleting it.</p></div>
   </div>
   <p>Each row shows where it goes and its certificate: days left, issuing, renewal failed, or failed with the reason. <span class="ui">Check DNS</span> tests that every name reaches this server, <span class="ui">Get certificate</span> / <span class="ui">Renew</span> asks Let's Encrypt now, and <span class="ui">Delete</span> stops serving the names and deletes the certificate, leaving the container alone. A banner says when certificates come from Let's Encrypt staging.</p>
   <p><span class="ui">All domains</span>, under <b>Gate</b>, lists the domains of every server in one place, with the server each one is on and the same actions. Filter by domain, target or server. Sites set up outside the gate are listed below them, view only. A server that is offline is named at the top, because its domains can't be read until it is back.</p>
+
+  <h4 id="high-traffic">High traffic</h4>
+  <ul>
+    <li><b>Reused connections.</b> nginx keeps connections to your app open between requests. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.</li>
+    <li><b>Rate limit.</b> Off by default. A visitor may go over it in bursts of twice the rate (at least 20 requests); beyond that nginx answers 429. Behind Cloudflare the visitor's own IP is counted. Behind another load balancer all visitors share one IP, so leave it off unless your nginx restores the real one.</li>
+    <li><b>Your own nginx.</b> The gate doesn't change your nginx.conf. Raise <code>worker_connections</code> and <code>worker_rlimit_nofile</code> there, and set <code>ssl_session_cache</code> in its <code>http</code> block.</li>
+    <li><b>A bundled nginx installed earlier</b> keeps its old nginx.conf. Run <code>setup -force</code> with your original options, then recreate the nginx container.</li>
+  </ul>
 
   <h3 id="page-nginx">Nginx<a class="anchor" href="#page-nginx">#</a></h3>
   <p>Which nginx container the gate drives, its version, image, start time, the gate's vhost folder, the address nginx reaches the gate at, and whether the gate's vhosts are loaded. When they aren't, the page shows the steps for this server, filled in with its own folders and container names (see <a href="#existing-nginx">Use an nginx you already run</a>).</p>
@@ -1122,7 +1130,8 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
 </section>
 
 <footer class="end">
-  <span>MG Server Gate documentation</span>
+  <span>Created by <a href="https://www.linkedin.com/in/magdy-elsayyad-14a086193/" target="_blank" rel="noopener noreferrer">Magdy Elsayyad</a></span>
+  <a href="https://github.com/MagdyElsayyad/mg-server-manager" target="_blank" rel="noopener noreferrer">Contribute on GitHub</a>
   <a href="#top">Back to top ↑</a>
 </footer>
 

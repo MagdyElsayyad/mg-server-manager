@@ -342,7 +342,7 @@ function domainRow(d, on, reload, server) {
       d.names.length > 1 ? h("div", { class: "cell-sub" }, d.names.slice(1).join(", ")) : null),
     server ? serverCell(server) : null,
     h("td", {}, h("span", { class: "mono" }, targetText(d)), h("div", { class: "cell-sub" },
-      [d.targetTLS && "upstream HTTPS", d.websockets && "WebSockets", d.allowIPs?.length && `${d.allowIPs.length} allowed IPs`, d.maxBodyMB && `${d.maxBodyMB} MB uploads`].filter(Boolean).join(" · "))),
+      [d.targetTLS && "upstream HTTPS", d.websockets && "WebSockets", d.allowIPs?.length && `${d.allowIPs.length} allowed IPs`, d.maxBodyMB && `${d.maxBodyMB} MB uploads`, d.rateLimit && `${d.rateLimit} req/s per visitor`].filter(Boolean).join(" · "))),
     h("td", {}, d.enabled ? certBadge(d) : badge("idle", "Disabled"),
       d.cert?.error ? h("div", { class: "error-text" }, d.cert.error) : null),
     h("td", {}, h("div", { class: "actions" },
@@ -517,7 +517,7 @@ export function allDomains(root) {
 // on is the API of the server the domain is on; where names it in the title.
 async function editDomain(d, done, on = nodeOf(current.id), where = "") {
   const isNew = !d;
-  d = d || { names: [], targetKind: "container", targetHost: "", targetPort: 80, https: true, forceHTTPS: true, websockets: true, maxBodyMB: 50, allowIPs: [], extra: "", enabled: true };
+  d = d || { names: [], targetKind: "container", targetHost: "", targetPort: 80, https: true, forceHTTPS: true, websockets: true, maxBodyMB: 50, rateLimit: 0, allowIPs: [], extra: "", enabled: true };
   let kind = d.targetKind;
   const names = h("textarea", { rows: "2", placeholder: "example.com\nwww.example.com", spellcheck: "false" }, d.names.join("\n"));
   const conflictBox = h("div", {});
@@ -531,6 +531,7 @@ async function editDomain(d, done, on = nodeOf(current.id), where = "") {
   const ws = h("input", { type: "checkbox", checked: d.websockets });
   const enabled = h("input", { type: "checkbox", checked: d.enabled });
   const body = h("input", { type: "number", min: "0", max: "10240", value: String(d.maxBodyMB || 0) });
+  const rate = h("input", { type: "number", min: "0", max: "10000", value: String(d.rateLimit || 0) });
   const allow = h("textarea", { rows: "2", placeholder: "203.0.113.7\n198.51.100.0/24", spellcheck: "false" }, (d.allowIPs || []).join("\n"));
   const extra = h("textarea", { rows: "3", placeholder: "proxy_read_timeout 300s;", spellcheck: "false" }, d.extra || "");
   const err = h("div", { class: "error-text", role: "alert" });
@@ -593,6 +594,7 @@ async function editDomain(d, done, on = nodeOf(current.id), where = "") {
     h("fieldset", {}, h("legend", {}, "Options"),
       check("Allow WebSockets", ws, "Needed for live updates in many apps. Harmless when unused."),
       field("Upload size limit (MB)", body, "0 keeps nginx's default"),
+      field("Requests per second per visitor", rate, "0 for no limit; short bursts are allowed, the rest get error 429"),
       field("Only allow these IPs", allow, "leave empty to allow everyone"),
       h("details", {}, h("summary", {}, "Extra nginx directives"),
         h("div", { class: "stack" }, h("p", { class: "muted small" }, "Added inside the domain's location block. nginx checks them before anything goes live."), extra)),
@@ -610,6 +612,7 @@ async function editDomain(d, done, on = nodeOf(current.id), where = "") {
       targetPort: Number(portIn.value), targetTLS: tls.checked,
       https: https.checked, forceHTTPS: force.checked, websockets: ws.checked,
       maxBodyMB: Number(body.value) || 0,
+      rateLimit: Number(rate.value) || 0,
       allowIPs: allow.value.split(/[\s,]+/).filter(Boolean),
       extra: extra.value, enabled: enabled.checked,
     };

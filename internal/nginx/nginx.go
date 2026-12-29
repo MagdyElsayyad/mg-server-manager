@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"servergate/internal/cloudflare"
 	"servergate/internal/config"
 	"servergate/internal/docker"
 	"servergate/internal/store"
@@ -299,7 +300,7 @@ func (m *Manager) Apply(ctx context.Context, domains []store.Domain) error {
 		return err
 	}
 	resolver := m.resolverDirective(ng)
-	http2 := hasHTTP2Directive(m.version(ctx))
+	version := m.version(ctx)
 	files := map[string]string{commonFile: common()}
 	for _, d := range domains {
 		if !d.Enabled {
@@ -320,7 +321,7 @@ func (m *Manager) Apply(ctx context.Context, domains []store.Domain) error {
 				return fmt.Errorf("%s: %w", d.Primary(), err)
 			}
 		}
-		files[fileName(d.Primary())] = m.render(d, up, m.HasCert(d.Primary()), resolver, http2)
+		files[fileName(d.Primary())] = m.render(d, up, m.HasCert(d.Primary()), resolver, version)
 	}
 	if err := os.MkdirAll(m.cfg.VhostDir, 0o755); err != nil {
 		return err
@@ -423,10 +424,10 @@ func (m *Manager) version(ctx context.Context) string {
 
 var versionRe = regexp.MustCompile(`/(\d+)\.(\d+)\.(\d+)`)
 
-// hasHTTP2Directive reports whether an nginx of this version knows `http2 on;`, added
-// in 1.25.1. An older one rejects the whole configuration because of it, so an unknown
+// atLeast reports whether version is nginx major.minor.patch or newer. An older nginx
+// rejects the whole configuration over one directive it does not know, so an unknown
 // version counts as older.
-func hasHTTP2Directive(version string) bool {
+func atLeast(version string, major, minor, patch int) bool {
 	v := versionRe.FindStringSubmatch(version)
 	if v == nil {
 		return false
@@ -435,8 +436,18 @@ func hasHTTP2Directive(version string) bool {
 	for i := range n {
 		n[i], _ = strconv.Atoi(v[i+1])
 	}
-	return slices.Compare(n[:], []int{1, 25, 1}) >= 0
+	return slices.Compare(n[:], []int{major, minor, patch}) >= 0
 }
+
+// hasHTTP2Directive: `http2 on;` was added in 1.25.1.
+func hasHTTP2Directive(version string) bool { return atLeast(version, 1, 25, 1) }
+
+// hasUpstreamKeepaliveTimeout: keepalive_timeout inside upstream was added in 1.15.3.
+func hasUpstreamKeepaliveTimeout(version string) bool { return atLeast(version, 1, 15, 3) }
+
+// hasUpstreamResolve: `server name resolve;` and resolver inside upstream came to the
+// open source nginx in 1.27.3.
+func hasUpstreamResolve(version string) bool { return atLeast(version, 1, 27, 3) }
 
 // Test runs `nginx -t` and returns its output either way.
 func (m *Manager) Test(ctx context.Context) (bool, string, error) {
@@ -586,14 +597,69 @@ func (m *Manager) Conflicts(ctx context.Context, names []string) ([]string, erro
 // ---- templates --------------------------------------------------------------
 
 func common() string {
-	return marker + `
+	var b strings.Builder
+	b.WriteString(marker + `
 # Shared helpers for gate vhosts.
+# Empty for ordinary requests, so their connection to the app is kept and reused.
 map $http_upgrade $gate_connection_upgrade {
     default upgrade;
-    ''      close;
+    ''      '';
 }
-`
+
+# The visitor a rate limit counts: the connecting address, or the one Cloudflare
+# reports when the connection comes from Cloudflare. Only its own ranges are believed.
+geo $gate_from_cloudflare {
+    default 0;
+`)
+	for _, p := range cloudflare.Builtin() {
+		fmt.Fprintf(&b, "    %s 1;\n", p)
+	}
+	b.WriteString(`}
+map "$gate_from_cloudflare:$http_cf_connecting_ip" $gate_client {
+    default $binary_remote_addr;
+    "~^1:." $http_cf_connecting_ip;
 }
+`)
+	return b.String()
+}
+
+// containerResolver is used by upstream blocks that point at a container. Docker's DNS
+// is local, so asking often costs nothing and a recreated container is found quickly.
+const containerResolver = "    resolver 127.0.0.11 valid=2s ipv6=off;\n"
+
+// upstreamBlock returns an upstream that keeps idle connections to the target, and its
+// name. Both are empty when this nginx cannot follow the target's name in one: a name
+// is then resolved per request by the variable in proxy_pass, without reuse.
+func upstreamBlock(d store.Domain, target, resolver, version string) (block, name string) {
+	_, addr, _ := strings.Cut(target, "://")
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || !hasUpstreamKeepaliveTimeout(version) {
+		return "", ""
+	}
+	name = "gate_" + d.Primary()
+	var b strings.Builder
+	fmt.Fprintf(&b, "upstream %s {\n", name)
+	if _, err := netip.ParseAddr(host); err == nil {
+		fmt.Fprintf(&b, "    server %s;\n", addr)
+	} else {
+		if resolver == "" || !hasUpstreamResolve(version) {
+			return "", ""
+		}
+		if d.TargetKind == "container" && resolver == dockerResolver {
+			resolver = containerResolver
+		}
+		// "resolve" also lets nginx start while the name does not exist.
+		fmt.Fprintf(&b, "    zone %s 128k;\n%s    server %s resolve;\n", name, resolver, addr)
+	}
+	// Shorter than the 5s many app servers (Node, Apache) keep an idle connection, so
+	// nginx rarely sends a request on one the app is just closing.
+	b.WriteString("    keepalive 32;\n    keepalive_timeout 4s;\n}\n\n")
+	return b.String(), name
+}
+
+// rateBurst is how many requests above the rate one visitor may send at once: opening
+// a page asks for many files together.
+func rateBurst(rate int) int { return max(20, 2*rate) }
 
 const dockerResolver = "    resolver 127.0.0.11 valid=10s ipv6=off;\n"
 
@@ -658,14 +724,19 @@ func parseResolvConf(b []byte) string {
 // Render produces one domain's vhost. Without a certificate it serves plain HTTP
 // (the ACME challenge must work before the first certificate exists).
 func (m *Manager) Render(d store.Domain, upstream string, hasCert bool) string {
-	return m.render(d, upstream, hasCert, dockerResolver, true)
+	return m.render(d, upstream, hasCert, dockerResolver, "nginx/1.27.5")
 }
 
-func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver string, http2 bool) string {
+func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver, version string) string {
 	var b strings.Builder
 	names := strings.Join(d.Names, " ")
 	tls := d.HTTPS && hasCert
 	fmt.Fprintf(&b, "%s\n# Domain %s -> %s\n\n", marker, d.Primary(), upstream)
+	block, upName := upstreamBlock(d, upstream, resolver, version)
+	b.WriteString(block)
+	if d.RateLimit > 0 {
+		fmt.Fprintf(&b, "limit_req_zone $gate_client zone=gate_rate_%s:10m rate=%dr/s;\n\n", d.Primary(), d.RateLimit)
+	}
 
 	b.WriteString("server {\n    listen 80;\n    listen [::]:80;\n")
 	fmt.Fprintf(&b, "    server_name %s;\n", names)
@@ -682,7 +753,7 @@ func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver
 	if tls && d.ForceHTTPS {
 		b.WriteString("\n    location / {\n        return 301 https://$host$request_uri;\n    }\n}\n")
 	} else {
-		writeProxy(&b, d, upstream)
+		writeProxy(&b, d, upstream, upName)
 		b.WriteString("}\n")
 	}
 	if !tls {
@@ -694,26 +765,44 @@ func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver
 	b.WriteString("\nserver {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n")
 	// Without the directive HTTP/2 is left off: the older "listen 443 ssl http2" would
 	// turn it on for every site on that port, the user's own included.
-	if http2 {
+	if hasHTTP2Directive(version) {
 		b.WriteString("    http2 on;\n")
 	}
 	fmt.Fprintf(&b, "    server_name %s;\n", names)
 	fmt.Fprintf(&b, "    ssl_certificate %s;\n    ssl_certificate_key %s;\n", fc, key)
-	b.WriteString("    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n")
+	b.WriteString("    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_session_cache shared:gate_tls:10m;\n    ssl_session_timeout 1d;\n    ssl_session_tickets off;\n")
 	if d.ForceHTTPS {
 		b.WriteString("    add_header Strict-Transport-Security \"max-age=31536000\" always;\n")
 	}
 	if resolver != "" {
 		b.WriteString(resolver)
 	}
-	writeProxy(&b, d, upstream)
+	writeProxy(&b, d, upstream, upName)
 	b.WriteString("}\n")
 	return b.String()
 }
 
-func writeProxy(b *strings.Builder, d store.Domain, upstream string) {
+// writeProxy writes location /. upName is the upstream block to use, or "" to go to
+// upstream directly. Settings the user may repeat in the extra directives go in the
+// server around the location: nginx refuses the same directive twice in one place.
+func writeProxy(b *strings.Builder, d store.Domain, upstream, upName string) {
 	if d.MaxBodyMB > 0 {
 		fmt.Fprintf(b, "    client_max_body_size %dm;\n", d.MaxBodyMB)
+	}
+	if d.RateLimit > 0 {
+		b.WriteString("    limit_req_status 429;\n")
+	}
+	if upName != "" {
+		scheme, addr, _ := strings.Cut(upstream, "://")
+		if d.TargetTLS {
+			// Otherwise the app would be sent the upstream block's name.
+			host, _, _ := net.SplitHostPort(addr)
+			if strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
+			fmt.Fprintf(b, "    proxy_ssl_name %s;\n", host)
+		}
+		upstream = scheme + "://" + upName
 	}
 	b.WriteString("\n    location / {\n")
 	if len(d.AllowIPs) > 0 {
@@ -721,6 +810,9 @@ func writeProxy(b *strings.Builder, d store.Domain, upstream string) {
 			fmt.Fprintf(b, "        allow %s;\n", ip)
 		}
 		b.WriteString("        deny all;\n")
+	}
+	if d.RateLimit > 0 {
+		fmt.Fprintf(b, "        limit_req zone=gate_rate_%s burst=%d nodelay;\n", d.Primary(), rateBurst(d.RateLimit))
 	}
 	// A variable in proxy_pass makes nginx resolve the name per request, so nginx
 	// still starts (and other sites stay up) while this target container is down.

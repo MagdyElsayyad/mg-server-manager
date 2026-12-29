@@ -33,6 +33,7 @@ type domainInput struct {
 	ForceHTTPS bool     `json:"forceHTTPS"`
 	WebSockets bool     `json:"websockets"`
 	MaxBodyMB  int      `json:"maxBodyMB"`
+	RateLimit  int      `json:"rateLimit"`
 	AllowIPs   []string `json:"allowIPs"`
 	Extra      string   `json:"extra"`
 	Enabled    *bool    `json:"enabled"`
@@ -99,6 +100,9 @@ func (in *domainInput) normalise(d *store.Domain) error {
 	if in.MaxBodyMB < 0 || in.MaxBodyMB > 10240 {
 		return errors.New("max body size must be 0-10240 MB")
 	}
+	if in.RateLimit < 0 || in.RateLimit > 10000 {
+		return errors.New("rate limit must be 0-10000 requests per second")
+	}
 	if len(in.Extra) > 4000 {
 		return errors.New("extra directives are limited to 4000 characters")
 	}
@@ -107,6 +111,7 @@ func (in *domainInput) normalise(d *store.Domain) error {
 	}
 	d.Names, d.TargetKind, d.TargetHost, d.TargetPort, d.TargetTLS = names, in.TargetKind, host, in.TargetPort, in.TargetTLS
 	d.HTTPS, d.ForceHTTPS, d.WebSockets, d.MaxBodyMB, d.AllowIPs = in.HTTPS, in.ForceHTTPS && in.HTTPS, in.WebSockets, in.MaxBodyMB, allow
+	d.RateLimit = in.RateLimit
 	d.Extra = strings.TrimSpace(in.Extra)
 	if in.Enabled != nil {
 		d.Enabled = *in.Enabled

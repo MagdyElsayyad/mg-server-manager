@@ -1,3 +1,5 @@
+<img src="web/static/favicon.svg" width="72" height="72" alt="">
+
 # MG Server Gate
 
 One small container to run Docker servers from the browser: the one it runs on, plus any number of others through **mg-server-gate-agent** (see "Add more servers").
@@ -290,6 +292,13 @@ sudo docker exec <nginx container> nginx -t
 - Press **Test** on the Nginx page and read nginx's error. The usual causes are a mistyped mount path, or an `include` placed outside `http { }`.
 
 You don't add networks to your nginx's compose file. On start, the gate joins nginx to its own network so that Let's Encrypt challenges reach it, and it connects nginx to each target container's network when you add a domain. Those connections aren't in your compose file, so recreating nginx loses them. The gate checks nginx's container every 15 seconds and makes them again when it sees a new one. Any server blocks you already have stay as they are. Don't serve the same domain from both: when you add a domain, the gate warns you if one of your own configs already serves it. The Domains page lists the sites from your own configs too, view only.
+
+## High traffic
+
+- nginx reuses its connections to your app. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.
+- A domain can limit the **requests per second per visitor**. It is off by default. Bursts of twice the rate (at least 20 requests) are let through; beyond that nginx answers 429. Behind Cloudflare the visitor's own IP is counted. Behind another load balancer all visitors share one IP, so leave it off unless your nginx restores the real one.
+- The gate never edits your own nginx.conf. In it, raise `worker_connections` and `worker_rlimit_nofile`, and set `ssl_session_cache` in the `http { }` block. [deploy/nginx.conf](deploy/nginx.conf) shows the values the bundled nginx uses.
+- A bundled nginx installed earlier keeps its old nginx.conf. Run `setup -force` with your original options (`.env` is kept, `docker-compose.yml` and `nginx.conf` are rewritten), then `docker compose up -d --force-recreate nginx`, which interrupts traffic for a moment.
 
 ## Give the gate its own address
 
@@ -635,6 +644,10 @@ Layout:
 ## Contributing
 
 Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+
+## Author
+
+Created by [Magdy Elsayyad](https://www.linkedin.com/in/magdy-elsayyad-14a086193/).
 
 ## License
 
