@@ -99,6 +99,9 @@ type State struct {
 
 	// Core only: apps deployed from git to one or more servers.
 	Apps []App `json:"apps,omitempty"`
+
+	// Database backups of this server's own containers.
+	DBBackup *DBBackup `json:"dbBackup,omitempty"`
 }
 
 // App is a git repository deployed to servers: the core clones or pulls it on each

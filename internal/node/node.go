@@ -12,6 +12,7 @@ import (
 	"servergate/internal/alerts"
 	"servergate/internal/certs"
 	"servergate/internal/config"
+	"servergate/internal/dbbackup"
 	"servergate/internal/deploy"
 	"servergate/internal/docker"
 	"servergate/internal/metrics"
@@ -36,6 +37,7 @@ type Node struct {
 	version string
 	upd     updater
 	runs    *deploy.Runner
+	dbs     *dbbackup.Manager
 	pm2     pm2State
 }
 
@@ -61,6 +63,7 @@ func New(ctx context.Context, d Deps) *Node {
 	}
 	go n.collectUpdate()
 	go n.runs.Run(ctx)
+	n.startDBBackups(ctx)
 	return n
 }
 
@@ -117,6 +120,15 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("GET /nginx/config", s.getNginxConfig)
 	m.HandleFunc("GET /nginx/logs", s.getNginxLogs)
 	m.HandleFunc("GET /nginx/sites", s.getNginxSites)
+
+	// database backups, see package dbbackup
+	m.HandleFunc("GET /db-backups", s.getDBBackups)
+	m.HandleFunc("PUT /db-backups/settings", s.putDBBackupSettings)
+	m.HandleFunc("POST /db-backups/password", s.postDBBackupPassword)
+	m.HandleFunc("GET /db-backups/job/logs", s.getDBBackupLogs)
+	m.HandleFunc("GET /db-backups/databases/{name}", s.getDBBackup)
+	m.HandleFunc("PUT /db-backups/databases/{name}", s.putDBBackup)
+	m.HandleFunc("POST /db-backups/databases/{name}/{action}", s.postDBBackupRun)
 
 	// alerts
 	m.HandleFunc("GET /alerts", s.getAlerts)
