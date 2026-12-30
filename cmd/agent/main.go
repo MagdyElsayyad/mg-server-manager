@@ -73,6 +73,7 @@ func run() error {
 	al := alerts.New(st, col)
 	alerts.SetHostname(func() string { return col.Latest().Hostname })
 	col.OnSample = al.Evaluate
+	al.WatchCrashes(dc)
 	apply := func(ctx context.Context) error { return ng.Apply(ctx, st.Snapshot().Domains) }
 	cm := certs.New(cfg, st, apply, ng.CertPaths)
 	nd := node.New(ctx, node.Deps{Config: cfg, Store: st, Docker: dc, Nginx: ng, Metrics: col, Certs: cm,

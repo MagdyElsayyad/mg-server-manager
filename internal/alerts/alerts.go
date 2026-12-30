@@ -39,6 +39,8 @@ type Firing struct {
 }
 
 type Manager struct {
+	crash crashWatch // apps that crash and come back
+
 	st  *store.Store
 	col *metrics.Collector
 	mu  sync.Mutex
@@ -121,6 +123,7 @@ func (m *Manager) Evaluate() {
 			m.mu.Unlock()
 		}
 	}
+	m.crash.check(a.ContainerDown, now, cond)
 	if a.CertDays > 0 {
 		for _, d := range snap.Domains {
 			if !d.Enabled || !d.HTTPS || d.Cert.NotAfter.IsZero() {

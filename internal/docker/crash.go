@@ -18,14 +18,34 @@ type CrashInfo struct {
 	// State has the last exit only until the container runs again. While Docker waits to
 	// restart it, both Running and Restarting are true.
 	State struct {
-		Running    bool `json:"Running"`
-		Restarting bool `json:"Restarting"`
-		ExitCode   int  `json:"ExitCode"`
-		OOMKilled  bool `json:"OOMKilled"`
+		Running    bool   `json:"Running"`
+		Restarting bool   `json:"Restarting"`
+		ExitCode   int    `json:"ExitCode"`
+		OOMKilled  bool   `json:"OOMKilled"`
+		Error      string `json:"Error"` // why it could not be started
 	} `json:"State"`
 	HostConfig struct {
-		Memory int64 `json:"Memory"` // limit in bytes, 0 for none
+		Memory        int64 `json:"Memory"` // limit in bytes, 0 for none
+		RestartPolicy struct {
+			Name              string `json:"Name"`
+			MaximumRetryCount int    `json:"MaximumRetryCount"` // 0 for no limit
+		} `json:"RestartPolicy"`
 	} `json:"HostConfig"`
+}
+
+// StoppedOnPurpose reports whether a container that ended with an error is down because
+// someone stopped it: its restart policy would have brought it back otherwise.
+func (c *CrashInfo) StoppedOnPurpose() bool {
+	if c.State.Running || c.State.Error != "" {
+		return false
+	}
+	switch p := c.HostConfig.RestartPolicy; p.Name {
+	case "always", "unless-stopped":
+		return true
+	case "on-failure":
+		return p.MaximumRetryCount == 0 || c.RestartCount < p.MaximumRetryCount
+	}
+	return false
 }
 
 func (c *Client) CrashInfo(ctx context.Context, id string) (*CrashInfo, error) {

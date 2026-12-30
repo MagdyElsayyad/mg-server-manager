@@ -301,6 +301,17 @@ You don't add networks to your nginx's compose file. On start, the gate joins ng
 - The gate never edits your own nginx.conf. In it, raise `worker_connections` and `worker_rlimit_nofile`, and set `ssl_session_cache` in the `http { }` block. [deploy/nginx.conf](deploy/nginx.conf) shows the values the bundled nginx uses.
 - The bundled nginx gets a newer `nginx.conf` with the update of its gate or agent, by a reload that does not interrupt traffic. A file you edited is left as it is, and the Nginx page says so. To take the new one anyway, run `setup -force` in the same folder (`.env` is kept, `docker-compose.yml` and `nginx.conf` are rewritten), then press **Re-apply and reload** on the Nginx page.
 
+## Crash alerts
+
+An app that crashes and is started again at once looks healthy most of the time. So the gate also counts restarts: **5 within 10 minutes** raise an alert, for Docker containers and for the apps of a PM2 on the host. It says "Resolved" after 15 minutes without another restart, or when you stop the container yourself. It works on every server, and the switch is the one for containers in **Alerts → When to alert**.
+
+- **Containers.** Only restarts by Docker's restart policy count. Restarting a container yourself, or deploying a new version, does not. A container killed for lack of memory has an alert of its own, at once.
+- **PM2 apps.** The gate looks at each sample (`GATE_SAMPLE_INTERVAL`, 15 seconds) whether an app's process was replaced by another one, so the alert says "at least 5 times". PM2 stops restarting an app that keeps crashing right at its start: that raises an alert too, if the gate saw the app running at two samples before. It closes 15 minutes after the app runs again, or when you stop or remove it. An app you removed can take a while to be noticed, up to a day if it was down for long.
+- An app that is broken from its first start, for example after a reboot or `pm2 update`, is **not** reported. In cluster mode each worker is counted on its own, so crashes spread over many workers can stay below the limit.
+- Why a PM2 app is gone, and what its name is, the gate asks PM2 in a short-lived container, at most one a minute. If that fails, it tries again after 5 minutes and then less and less often. Until PM2 answers, an open alert stays open, and an app that is gone without one is not reported. The same question is not repeated at once for an app that goes away again within an hour: the alert that PM2 gave up on it then comes 15 minutes late or, for an app that does this again and again, later.
+- For PM2 the reason for a restart is not known, so restarting an app yourself 5 times in 10 minutes counts, and so does a `cron_restart` every 2 minutes or less. With a sample interval above 2 minutes, only apps PM2 gave up on are found.
+- The counts are kept in memory: after the gate or an agent restarts, counting starts over. An app PM2 gave up on before that is not reported.
+
 ## Give the gate its own address
 
 Once you can sign in (through the SSH tunnel or the direct port):
