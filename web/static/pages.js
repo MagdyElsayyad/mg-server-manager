@@ -755,9 +755,22 @@ function nginxSetupSteps(s, recheck) {
 export function alerts(root, app) {
   const firingBox = h("div", {});
   const eventsBox = h("div", {});
+  const eventsSub = h("span", { class: "sub" });
+  firingBox.style.overflowWrap = eventsBox.style.overflowWrap = "anywhere"; // the name of a swarm task is wider than a phone
+  let events = [], shown = 50;
+  const moreBtn = h("button", { type: "button", hidden: true, onclick: () => { shown += 50; showEvents(); } });
   const formBox = h("div", {});
   root.append(h("div", { class: "page" }, pageHead("Alerts", null), firingBox,
-    h("div", { class: "grid grid-2" }, h("div", { class: "card" }, formBox), h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Recent events"), h("span", { class: "sub" }, "kept until the gate restarts")), eventsBox))));
+    h("div", { class: "grid grid-2" }, h("div", { class: "card" }, formBox), h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Recent events"), eventsSub), h("div", { class: "stack" }, eventsBox, h("div", { class: "row" }, moreBtn))))));
+
+  // The newest events first. The core's list has those of its agents too, with the server's name.
+  function showEvents() {
+    eventsBox.replaceChildren(events.length
+      ? h("div", { class: "stack" }, events.slice(0, shown).map(e => h("div", {}, h("div", { class: "row" }, e.state === "firing" ? badge("critical", "Fired") : badge("good", "Resolved"), e.server ? h("strong", { class: "small" }, e.server) : null, h("span", { class: "muted small" }, new Date(e.t).toLocaleString())), h("div", { class: "small" }, e.message))))
+      : empty("No events yet", "Alerts that fire or resolve show up here."));
+    moreBtn.hidden = events.length <= shown;
+    moreBtn.textContent = `Show more (${events.length - shown} older)`;
+  }
 
   let built = false;
   async function load() {
@@ -767,9 +780,10 @@ export function alerts(root, app) {
       ? h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Active now")),
         h("div", { class: "stack" }, a.firing.map(f => h("div", { class: "row" }, badge("critical", "Firing"), h("span", {}, f.message), h("span", { class: "muted" }, `since ${ago(f.since)}`)))))
       : h("div", { class: "callout" }, h("p", {}, "Nothing is wrong right now.")));
-    eventsBox.replaceChildren(a.events.length
-      ? h("div", { class: "stack" }, a.events.map(e => h("div", {}, h("div", { class: "row" }, e.state === "firing" ? badge("critical", "Fired") : badge("good", "Resolved"), h("span", { class: "muted small" }, new Date(e.t).toLocaleString())), h("div", { class: "small" }, e.message))))
-      : empty("No events yet", "Alerts that fire or resolve show up here."));
+    events = a.events;
+    // An agent from before the history was saved does not send eventsKept.
+    eventsSub.textContent = a.eventsKept ? `${current.id === "local" ? "from all servers, " : ""}the last ${a.eventsKept} are kept, also after a restart` : "kept until the agent restarts";
+    showEvents();
     if (!built) { built = true; current.id === "local" ? buildForm(a.settings) : showManaged(a.settings); }
   }
 

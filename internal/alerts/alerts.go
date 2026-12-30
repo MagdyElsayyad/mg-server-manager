@@ -9,12 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"net/smtp"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +28,7 @@ type Event struct {
 	Key     string    `json:"key"`
 	State   string    `json:"state"` // firing | resolved
 	Message string    `json:"message"`
+	Server  string    `json:"server,omitempty"` // the agent's server, in the core's history
 }
 
 type Firing struct {
@@ -42,34 +41,33 @@ type Manager struct {
 	st  *store.Store
 	col *metrics.Collector
 	mu  sync.Mutex
-	// firing alerts by key
-	firing   map[string]Firing
-	notified map[string]time.Time
-	events   []Event
-	expected map[string]time.Time // containers stopped from the gate: not an incident
+	// guarded by mu, and saved in path (see journal.go)
+	tracker Tracker
+	events  []Event
+	stops   map[string]stopMark // containers stopped from the gate: not an incident
+	relay   json.RawMessage     // package fleet's state
+	dirty   bool                // something above is not saved yet
+
+	path       string
+	began      time.Time
+	first      time.Time // the first round since then
+	listErr    error     // why the last round could not list the containers; only Evaluate uses it
+	out        *Sender
+	saveMu     sync.Mutex
+	saveFailed bool // guarded by saveMu
 }
 
 func New(st *store.Store, col *metrics.Collector) *Manager {
-	return &Manager{st: st, col: col, firing: map[string]Firing{}, notified: map[string]time.Time{},
-		expected: map[string]time.Time{}}
-}
-
-// ExpectStop marks a container as deliberately stopped so it does not page anyone.
-func (m *Manager) ExpectStop(name string) {
-	m.mu.Lock()
-	m.expected[name] = time.Now()
-	m.mu.Unlock()
+	return &Manager{st: st, col: col, stops: map[string]stopMark{},
+		out: NewSender(context.Background(), func(ctx context.Context, a store.AlertSettings, _ string, e Event) error {
+			return Notify(ctx, a, e)
+		})}
 }
 
 func (m *Manager) Firing() []Firing {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]Firing, 0, len(m.firing))
-	for _, f := range m.firing {
-		out = append(out, f)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
-	return out
+	return m.tracker.Firing()
 }
 
 func (m *Manager) Events() []Event {
@@ -108,16 +106,16 @@ func (m *Manager) Evaluate() {
 	}
 	if a.ContainerDown {
 		list, _, err := m.col.Containers()
+		m.listErr = err
 		if err == nil {
 			m.mu.Lock()
 			for _, c := range list {
-				if msg := containerProblem(c, m.expected); msg != "" {
+				m.checkStop(c, now)
+				if msg := containerProblem(c, m.stops); msg != "" {
 					cond["ctr."+c.Name()] = msg
 				}
-				if c.State == "running" {
-					delete(m.expected, c.Name())
-				}
 			}
+			m.forgetStops(list, now)
 			m.mu.Unlock()
 		}
 	}
@@ -134,41 +132,10 @@ func (m *Manager) Evaluate() {
 		}
 	}
 
-	var send []Event
-	m.mu.Lock()
-	for k, msg := range cond {
-		if _, ok := m.firing[k]; ok {
-			continue
-		}
-		m.firing[k] = Firing{Key: k, Since: now, Message: msg}
-		e := Event{T: now, Key: k, State: "firing", Message: msg}
-		m.record(e)
-		if now.Sub(m.notified[k]) >= time.Duration(a.CooldownMin)*time.Minute {
-			m.notified[k] = now
-			send = append(send, e)
-		}
-	}
-	for k, f := range m.firing {
-		if _, still := cond[k]; still {
-			continue
-		}
-		delete(m.firing, k)
-		e := Event{T: now, Key: k, State: "resolved", Message: "Resolved: " + f.Message}
-		m.record(e)
-		send = append(send, e)
-	}
-	m.mu.Unlock()
-
-	for _, e := range send {
-		go func(e Event) {
-			if err := Notify(context.Background(), a, e); err != nil {
-				log.Printf("alerts: notify %s: %v", e.Key, err)
-			}
-		}(e)
-	}
+	m.finish(now, a, cond)
 }
 
-func containerProblem(c docker.Container, expected map[string]time.Time) string {
+func containerProblem(c docker.Container, expected map[string]stopMark) string {
 	name := c.Name()
 	if c.ShortLived() {
 		return "" // a deploy runner: a failed deploy is reported by the core, as a deploy
@@ -191,13 +158,6 @@ func containerProblem(c docker.Container, expected map[string]time.Time) string 
 		}
 	}
 	return ""
-}
-
-func (m *Manager) record(e Event) {
-	m.events = append(m.events, e)
-	if len(m.events) > 200 {
-		m.events = m.events[len(m.events)-200:]
-	}
 }
 
 // Notify sends one event about this server to every configured channel.

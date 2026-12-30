@@ -641,7 +641,7 @@ Layout:
 - No wildcard certificates, because those need a DNS challenge.
 - Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).
-- Alert history is kept in memory and clears on restart. Metric history survives restarts.
+- Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.
 
 ## Contributing
 

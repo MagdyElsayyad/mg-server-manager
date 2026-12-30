@@ -157,7 +157,7 @@ func (s *Node) getAlerts(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"settings": alertView{AlertSettings: a, SMTPHasPass: a.SMTPPass != ""}, // the password never leaves the server
 		"firing":   s.al.Firing(),
-		"events":   s.al.Events(),
+		"events":   s.al.Events(), "eventsKept": alerts.MaxEvents, // also after a restart
 	})
 }
 

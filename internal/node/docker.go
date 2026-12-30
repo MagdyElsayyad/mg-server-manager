@@ -193,7 +193,11 @@ func (s *Node) postContainerAction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	if err := s.dc.Action(ctx, c.ID, action); err != nil {
+	err = s.dc.Action(ctx, c.ID, action)
+	if action != "stop" {
+		s.al.ExpectRunning(c.Name) // also after a failure: down is not what was asked for
+	}
+	if err != nil {
 		httpx.WriteFail(w, err)
 		return
 	}
