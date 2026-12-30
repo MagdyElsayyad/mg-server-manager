@@ -255,6 +255,23 @@ and open http://localhost:7070. Sign in with `GATE_ADMIN_USER` and `GATE_ADMIN_P
 
 If `docker compose up` reports that port 80 or 443 is already allocated, something else is listening there. Find it with `sudo ss -ltnp 'sport = :80'`, stop it (for example `sudo systemctl disable --now nginx`), then run `docker compose up -d` again.
 
+## Image updates
+
+The **Containers** page marks containers whose image has a newer version under the same tag:
+
+- **Update available**: the tag points to a newer image in its registry. Run `docker compose pull && docker compose up -d` in the project's folder on the server.
+- **Newer image downloaded**: the newer image is already on the server, but the container still runs the old one. `docker compose up -d` creates it again.
+
+A container that is not part of a compose project has to be created again from the new image, with the same settings.
+
+The gate only tells you. It never pulls an image or restarts a container for this.
+
+- It asks when you open the page and the last check is more than 12 hours old, or when you press **Check for image updates**. There is no check in the background. Each server asks for its own images.
+- Only the same tag is compared: `postgres:16` is marked when `16` is rebuilt, not when `17` comes out. Images given by digest and images built on the server are left out.
+- Before Docker 29.2, the containerd image store (the default on a new Docker 29) does not say which images were built on the server. The gate then asks the registry about those too, by name, and lists them under **could not be checked** when it does not have them. If a public image has the same name as yours, your container can be marked by mistake. An image from `docker load` can be treated the same way on newer versions.
+- It asks the registry for the tag's digest and downloads nothing, which does not count as a pull on Docker Hub. When a registry says there are too many requests, the gate leaves it alone for as long as it asks (an hour if it does not say).
+- It asks without signing in, so private images are listed under **could not be checked**. So are images from a registry on the server's own `localhost`, which the gate cannot reach from inside its container, and from one without HTTPS or with a certificate the gate does not trust.
+
 ## Use an nginx you already run
 
 If an nginx container already serves ports 80 and 443, the gate can drive it instead of starting its own. `setup` picks it up on its own when it finds a container on port 80. You can also name it with `-nginx <container>`. In both cases `.env` gets `GATE_NGINX_CONTAINER=<container>`, and the bundled nginx is left out.

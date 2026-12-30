@@ -26,6 +26,7 @@ type Node struct {
 	cfg     *config.Config
 	st      *store.Store
 	dc      *docker.Client
+	imgs    imgCheck
 	ng      *nginx.Manager
 	col     *metrics.Collector
 	certs   *certs.Manager
@@ -92,6 +93,8 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /docker/cleanup", s.postCleanup)
 	m.HandleFunc("GET /disk/folders", s.getFolders)
 	m.HandleFunc("GET /targets", s.getTargets)
+	m.HandleFunc("GET /images/updates", s.getImageUpdates)
+	m.HandleFunc("POST /images/check", s.postImageCheck)
 
 	// PM2 apps on the host
 	m.HandleFunc("GET /pm2", s.getPM2)

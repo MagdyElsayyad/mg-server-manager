@@ -1,5 +1,6 @@
 import { h, icon } from "./dom.js";
 import { createChart } from "./chart.js";
+import { imageUpdates } from "./images.js";
 import {
   api, node, nodeOf, nodePath, href, current, ApiError, bytes, rate, pct, duration, ago, daysLeft, toast, fail, busy, confirmDialog, drawer, badge,
   empty, field, check, meter, poll, streamInto,
@@ -118,10 +119,12 @@ export function containers(root) {
   const countEl = h("span", { class: "sub" });
   const search = h("input", { type: "search", placeholder: "Filter by name or image", "aria-label": "Filter containers", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
   search.style.width = "240px";
+  const images = imageUpdates();
 
   root.append(h("div", { class: "page" },
     pageHead("Containers", null, search, segmented([["all", "All"], ["running", "Running"], ["stopped", "Stopped"]], filter, v => { filter = v; render(); }),
       h("button", { type: "button", class: "ghost sm", title: "Clear the recorded peaks of every container on this server", onclick: e => clearContainerPeaks(e.currentTarget) }, "Clear peaks")),
+    images.el,
     countEl,
     h("div", { class: "card table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Container"), h("th", {}, "State"), h("th", { class: "num" }, "CPU"),
@@ -158,7 +161,7 @@ export function containers(root) {
     const ports = c.ports.filter(p => p.Type === "tcp").map(p => h("span", { class: "chip" }, p.PublicPort ? `${p.PublicPort}→${p.PrivatePort}` : String(p.PrivatePort)));
     return h("tr", {},
       h("td", {}, h("div", { class: "cell-main" }, c.name, c.self ? h("span", { class: "muted" }, current.id === "local" ? " · this gate" : " · the agent") : null, c.nginx ? h("span", { class: "muted" }, current.id === "local" ? " · gate's nginx" : " · agent's nginx") : null),
-        h("div", { class: "cell-sub" }, c.image)),
+        h("div", { class: "cell-sub" }, c.image, images.mark(c))),
       h("td", {}, ctrState(c), h("div", { class: "cell-sub" }, c.status)),
       h("td", { class: "num" }, c.cpu != null ? pct(c.cpu) : "–"),
       h("td", { class: "num" }, c.mem ? bytes(c.mem) : "–"),
