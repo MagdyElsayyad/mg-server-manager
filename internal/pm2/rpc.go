@@ -26,6 +26,8 @@ type App struct {
 	Status   string `json:"status"` // online, stopped, errored, launching, ...
 	Restarts int    `json:"restarts"`
 	Module   bool   `json:"module,omitempty"` // a PM2 add-on, such as pm2-logrotate
+
+	Started int64 `json:"started,omitempty"` // when PM2 last started it, in Unix milliseconds
 }
 
 const maxReply = 64 << 20
@@ -121,6 +123,7 @@ func list(socket string) ([]App, error) {
 			Status   string `json:"status"`
 			Restarts int    `json:"restart_time"`
 			Module   bool   `json:"pmx_module"`
+			Started  int64  `json:"pm_uptime"`
 		} `json:"pm2_env"`
 	}
 	if err := rpc(socket, "getMonitorData", []any{map[string]any{}}, &raw); err != nil {
@@ -129,6 +132,7 @@ func list(socket string) ([]App, error) {
 	apps := make([]App, 0, len(raw))
 	for _, a := range raw {
 		apps = append(apps, App{ID: a.ID, Name: a.Name, PID: a.PID, Status: a.Env.Status, Restarts: a.Env.Restarts, Module: a.Env.Module})
+		apps[len(apps)-1].Started = a.Env.Started
 	}
 	return apps, nil
 }
