@@ -138,9 +138,12 @@ const LabelDeploy = "mg-server-gate.deploy"
 // LabelPM2 marks a container that asks the host's PM2 one thing and is removed.
 const LabelPM2 = "mg-server-gate.pm2"
 
+// LabelJob marks any other short-lived job of the gate; its value says what kind.
+const LabelJob = "mg-server-gate.job"
+
 // ShortLived reports whether c is one of the gate's own jobs rather than a service.
 func (c Container) ShortLived() bool {
-	return c.Labels[LabelDeploy] != "" || c.Labels[LabelPM2] != ""
+	return c.Labels[LabelDeploy] != "" || c.Labels[LabelPM2] != "" || c.Labels[LabelJob] != ""
 }
 
 // Kill sends SIGKILL to a running container.

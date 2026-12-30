@@ -27,6 +27,7 @@ type Node struct {
 	st      *store.Store
 	dc      *docker.Client
 	ng      *nginx.Manager
+	comp    composeState
 	col     *metrics.Collector
 	certs   *certs.Manager
 	al      *alerts.Manager
@@ -86,6 +87,10 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /containers/{id}/memory-limit", s.postMemoryLimit)
 	m.HandleFunc("DELETE /containers/{id}", s.deleteContainer)
 	m.HandleFunc("GET /containers/{id}/logs", s.getLogs)
+	m.HandleFunc("GET /compose/{project}", s.composeRoute(s.getCompose))
+	m.HandleFunc("PUT /compose/{project}", s.composeRoute(s.putCompose))
+	m.HandleFunc("POST /compose/{project}/up", s.composeRoute(s.postComposeUp))
+	m.HandleFunc("GET /compose/jobs/{id}", s.composeRoute(s.getComposeJob))
 	m.HandleFunc("GET /docker/df", s.getDiskUsage)
 	m.HandleFunc("POST /docker/prune", s.postPrune)
 	m.HandleFunc("GET /docker/storage", s.getStorage)

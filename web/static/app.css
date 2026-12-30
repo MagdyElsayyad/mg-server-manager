@@ -349,6 +349,14 @@ dialog.modal.wide .modal-foot { padding: 12px 20px; border-top: 1px solid var(--
 dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
 .form-row.where { grid-template-columns: minmax(160px, 1fr) 2fr; }
 @media (max-width: 560px) { .form-row.where { grid-template-columns: 1fr; } }
+.compose, .compose > * { min-width: 0; }
+.compose h3:focus { outline: none; }
+.compose-text { min-height: min(60vh, 640px); white-space: pre; overflow: auto; tab-size: 2; }
+.compose .form-actions { flex-wrap: wrap; }
+.compose pre.logs { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.diff .add { color: var(--good-text); }
+pre.diff .del { color: var(--critical-text); }
+pre.diff .gap { color: var(--text-2); }
 
 /* ---- one app's page ----------------------------------------------------------- */
 .back { color: var(--text-2); font-size: 13px; }

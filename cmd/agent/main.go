@@ -21,6 +21,7 @@ import (
 	"servergate/internal/agent"
 	"servergate/internal/alerts"
 	"servergate/internal/certs"
+	"servergate/internal/compose"
 	"servergate/internal/config"
 	"servergate/internal/docker"
 	"servergate/internal/link"
@@ -158,6 +159,8 @@ func subcommand(cmd string, args []string) int {
 		return setup(args)
 	case nginx.ConfHelperCommand:
 		return nginx.RunConfHelper()
+	case compose.HelperCommand:
+		return compose.RunHelper(args)
 	case selfupdate.HelperCommand:
 		return selfupdate.Run(args)
 	case pm2.HelperCommand:

@@ -441,6 +441,35 @@ If `up` says port 80 or 443 is already allocated, the app's nginx still holds it
 
 Then, in the core with that server selected, open the **Nginx** page. It should name `mg-agent-nginx`, and **Gate vhosts loaded** should say **Yes**. Open each domain under **Domains** and press **Save**. Saving connects `mg-agent-nginx` to the target container's network and issues the certificate. Don't mount the gate's folders into the app's nginx: once it's off 80/443, it can't serve your domains or get certificates.
 
+## Compose files
+
+On the **Containers** page, every compose project has a **Compose file** button. It shows the project's file as it is on the server. A `.env` next to it is mentioned, never shown.
+
+When the project is one the gate can change, you can also:
+
+- **Edit the file.** **Review changes** shows what is different before anything is saved. Docker Compose checks the new file first (`docker compose config`): if it does not accept it, nothing changes. The new file keeps the old one's owner and mode, and the last file that worked stays next to it as `<name>.gate-backup`.
+- **Save and apply** also runs `docker compose up -d`. If that fails, the log says why and **Put the old file back and apply it** goes back to the last file that worked, also after several failed tries. The failed edit then takes its place as `<name>.gate-backup`.
+- **Redeploy** runs `docker compose up -d` with the file as it is. If that fails for a file you only saved before, the same button takes you back. It is also there when you open the file again later, as long as that file has not been started from here.
+
+The gate changes nothing, and says why, when:
+
+- the folder is a git checkout: edit the file in its repository
+- the project is made of more than one compose file, or the file is a symbolic link or outside the project's folder
+- its `.env` (or the file given with `--env-file`) is a link that leads out of the project's folder
+- an override file (`compose.override.yml`) is there but not used, or the project's containers were started from different files or folders
+- it is the project of the gate, of the agent, or of the nginx it drives
+
+Good to know:
+
+- The work is done by a short-lived container from the runner image (see `GATE_RUNNER_IMAGE`), with the Docker socket and the project's folder mounted at the same path. It is stopped after 20 minutes. Anything the file reads from outside that folder is not there. An `env_file` in another place makes the check fail; one with `required: false` would be skipped without a word, so the gate stops and asks before it applies the file (a runner image of your own needs Docker Compose 2.35 or newer to tell; with an older one the gate asks whenever the file has `required` in it). It does not notice a link that leads out of the folder in two rarer places: the `.env` of a subfolder used with `include:`, and a linked subfolder that holds an optional `env_file`. Their values would be missing.
+- Variables come from the project's `.env`, or the file it was started with (`--env-file`). Variables from your own shell are not known. If one used as `${NAME}`, or only named under `environment:`, has no value, the gate stops and asks before it applies the file. It cannot see a name without a value inside an `env_file`, or in the `args:` of a `build:`: Docker Compose leaves those out without a word. A secret made from a missing variable (`environment:` under `secrets:`) is not seen either: `up` then fails once the container has to be recreated, and putting the old file back does not help. So keep such values in `.env`. A file that uses `~` or `$HOME` can be saved but not applied from here.
+- "Worked" means that `docker compose up -d` run from here succeeded, or that the file was not written by the gate. A file that was saved but not applied from here, or that failed, is kept as `<name>.gate-replaced` when the next one replaces it. A small hidden file, `.<name>.gate-pending`, marks it until then.
+- `up -d` starts as many containers of a service as the file asks for: extra ones from `--scale` are removed.
+- Images from a private registry must already be on the server, as your `docker login` is not used.
+- `up -d` can recreate containers that did not change when the server's own Docker Compose has another version. Containers of services you removed from the file keep running: remove them on the Containers page.
+- A profile given on the command line (`--profile`) is not known: changes to its services are saved, but the job says it succeeded without applying them. Set `COMPOSE_PROFILES` in the project's `.env` instead.
+- There is no `docker compose down`, and new projects are not made here.
+
 ## Deploy apps from git
 
 The **Apps** page deploys git repositories to your servers: the core's own and any agent. An app is one repository, one branch and one way of signing in, deployed to one or more **servers**. Each server entry is a folder on a server, with its own deploy command, `.env` and variables. Every deploy checks the branch out in that folder and runs that entry's deploy command there.
@@ -655,7 +684,7 @@ Layout:
 - The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`).
 - One admin account, password only (no two-factor).
 - No wildcard certificates, because those need a DNS challenge.
-- Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.
+- Compose files are edited from the gate only for projects with a single file outside a git checkout, and projects are neither created nor taken down (see "Compose files").
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).
 - Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.
 

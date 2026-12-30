@@ -7,6 +7,7 @@ import {
 import { peaksCard, containerPeaks, clearContainerPeaks } from "./peaks.js";
 import { serverApps } from "./apps.js";
 import { logView } from "./logfilter.js";
+import { composeButton } from "./compose.js";
 
 const RANGES = [["1h", "1 hour"], ["6h", "6 hours"], ["24h", "24 hours"], ["168h", "7 days"]];
 
@@ -147,7 +148,7 @@ export function containers(root) {
     let group = null;
     for (const c of rows) {
       const g = c.project || "Standalone";
-      if (g !== group) { group = g; out.push(h("tr", { class: "group" }, h("td", { colspan: "7" }, g))); }
+      if (g !== group) { group = g; out.push(h("tr", { class: "group" }, h("td", { colspan: "7" }, g, c.project ? [" ", composeButton(g)] : null))); }
       out.push(row(c));
     }
     body.replaceChildren(...out);
