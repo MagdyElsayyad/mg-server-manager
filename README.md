@@ -489,6 +489,19 @@ push ─► webhook /hooks/<app> ─┐
 - Deleting an app stops deploying it and clears its history. Its containers and folders stay on the servers. **Duplicate** copies the repository, access and shared variables, not the servers: add those to the copy in other folders.
 - Keep the core and its agents on the same version. An older agent still deploys, but it runs one deploy of an app at a time even across folders, and shows all of the app's runs in each folder's history.
 
+### Check that the app came up
+
+Without this check, a deploy succeeds when its command exits with 0, even if the app dies a second later. Turn on **Check that it came up** in a server's **Edit** dialog, with how long to wait (60 seconds by default, 10 to 600). It is off for the servers you already have. For a new one it is ticked while the deploy command is the default one.
+
+After the command, the deploy looks at the docker compose containers started from the app's folder, or from a folder inside it:
+
+- It **succeeds** when every container runs (and is healthy, if it has a health check) or has exited with 0, such as a migration, and nothing changes for 10 seconds.
+- It **fails** at once when a container is unhealthy or exited with an error, and at the end of the wait when one still starts or keeps restarting. The log shows the container's last 20 lines, and the message names it: `web is unhealthy`.
+
+Containers that were already stopped and that the command left alone do not count, nor do those of `docker compose run` or the ones the command itself stopped, such as the old half of a blue/green deploy. (A stopped app that ends with an error code of its own, not 143 or 137, does count: remove it with `docker compose rm -sf`.) With no compose containers, the log says there was nothing to check and the deploy succeeds. A failed check stops nothing and undoes nothing: the new containers stay as they are. An app that dies later than those 10 seconds is only caught by a health check in its compose file, so add one. The wait is part of the deploy's time limit and must be shorter. A server with an agent needs the agent updated: an older one skips the check.
+
+To go back, press **Roll back** on an earlier version in **History**. It checks out that commit and runs the deploy command again. It does not bring back the database, the `.env` file or the image of that time, and the next push deploys the newest commit again.
+
 ## Backup and restore
 
 **Settings → Backup and restore → Download encrypted backup** saves one JSON file with everything the gate is set up with: the servers and their tokens, the core's certificate that the agents trust, apps with their deploy keys and tokens, the domains of every server (read from each agent), alerts and the allowlist. A server that can't be reached is left out of the file, and the page says which.

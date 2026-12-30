@@ -232,6 +232,8 @@ type targetInput struct {
 	Auto       bool       `json:"auto"`
 	// PeaksWhileDeploying records peaks during deploys too.
 	PeaksWhileDeploying bool `json:"peaksWhileDeploying"`
+	// CheckUp is how many seconds to wait for the app to come up; 0 does not check.
+	CheckUp int `json:"checkUp"`
 }
 
 // maxTargets is how many servers and folders one app can deploy to.
@@ -396,6 +398,9 @@ func (in *targetInput) check(snap *store.State, appID, self string) error {
 	if in.TimeoutMin < 1 || in.TimeoutMin > deploy.MaxTimeout {
 		return fmt.Errorf("the time limit must be 1 to %d minutes", deploy.MaxTimeout)
 	}
+	if err := deploy.CheckUpLimit(in.CheckUp, in.TimeoutMin); err != nil {
+		return err
+	}
 	// One folder of one server holds one checkout: two targets there, of this app or
 	// another, would overwrite each other. The same server in another folder is fine.
 	for _, o := range snap.Apps {
@@ -417,6 +422,7 @@ func (in *targetInput) apply(a *store.App, t *store.AppTarget) error {
 	t.Server, t.Dir, t.Command, t.EnvFile = in.Server, in.Dir, in.Command, in.EnvFile
 	t.TimeoutMin, t.Auto = in.TimeoutMin, in.Auto
 	t.PeaksWhileDeploying = in.PeaksWhileDeploying
+	t.CheckUp = in.CheckUp
 	t.Env = applyEnv(t.Env, in.Env)
 	return checkMerged(a, t)
 }
