@@ -615,6 +615,20 @@ Domains whose Cloudflare record is **DNS only** (grey cloud) need nothing extra.
 | "Only allow these IPs" in the gate | Leave empty | Works |
 | Good for the gate's own domain | Yes | Yes (simpler) |
 
+## Memory that keeps growing
+
+An app that slowly takes more and more memory looks fine on any single day. The gate keeps the lowest memory of every hour for each container, for up to 7 days, and compares the last 30 hours. When that floor rises steadily, by at least 20% and 100 MB from one day to the same time the next, the **Memory** page says that the container's memory keeps growing: from what to what, how fast, and when it reaches its memory limit if it has one.
+
+- It takes about 32 hours after a container starts. Restarting or recreating the container starts over.
+- A single jump, a start that levels off, garbage collection and a load that comes back every day do not count.
+- The gate sees that memory grows, not why. A cache that is still filling up looks the same as an app that never lets go of its memory.
+- File cache is left out, because Linux gives it back when memory is needed. The numbers can be lower than those of `docker stats`.
+- It covers containers, not PM2 apps or services.
+
+To be told by webhook or email, turn on **Alerts → A container's memory keeps growing**. It is off by default and applies to every server; agents need this version or newer. If you update an agent after turning it on, restart the core once so that the agent gets the setting.
+
+The alert ends when the container stops or restarts, or about a day after its memory stops growing. Until then the **Memory** page shows it too.
+
 ## Develop
 
 ```bash

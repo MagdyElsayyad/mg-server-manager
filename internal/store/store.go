@@ -59,6 +59,7 @@ func (d Domain) Primary() string {
 type AlertSettings struct {
 	CPUPct        float64 `json:"cpuPct"`
 	MemPct        float64 `json:"memPct"`
+	MemGrowth     bool    `json:"memGrowth,omitempty"`
 	DiskPct       float64 `json:"diskPct"`
 	ForMinutes    int     `json:"forMinutes"`
 	ContainerDown bool    `json:"containerDown"`

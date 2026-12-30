@@ -790,6 +790,7 @@ export function alerts(root, app) {
       h("p", {}, "The core watches this server and sends its alerts through the core's webhook, Telegram, ntfy or email. It also tells you when this server stops answering."),
       h("div", { class: "stack small" },
         h("div", {}, `CPU above ${lim(s.cpuPct)}, memory above ${lim(s.memPct)}, disk above ${lim(s.diskPct)}, for ${s.forMinutes} min`),
+        h("div", {}, `Container memory that keeps growing: ${s.memGrowth ? "on" : "off. If it is on in the core, update this agent, then restart the core."}`),
         h("div", {}, `Containers: ${s.containerDown ? "on" : "off"} · Certificates: ${s.certDays > 0 ? `within ${s.certDays} days` : "off"}`)),
       h("div", { class: "form-actions" }, h("a", { class: "btn", href: "#/local/alerts" }, "Change on the core"))));
   }
@@ -800,6 +801,7 @@ export function alerts(root, app) {
       cpuPct: num(s.cpuPct, 0, 100), memPct: num(s.memPct, 0, 100), diskPct: num(s.diskPct, 0, 100),
       forMinutes: num(s.forMinutes, 1, 60), certDays: num(s.certDays, 0, 60), cooldownMin: num(s.cooldownMin, 0, 1440),
       containerDown: h("input", { type: "checkbox", checked: s.containerDown }),
+      memGrowth: h("input", { type: "checkbox", checked: s.memGrowth }),
       webhookURL: h("input", { type: "url", value: s.webhookURL, placeholder: "https://hooks.slack.com/… or a Discord webhook" }),
       smtpHost: h("input", { type: "text", value: s.smtpHost, placeholder: "smtp.example.com" }),
       smtpPort: num(s.smtpPort || 587, 1, 65535),
@@ -837,6 +839,7 @@ export function alerts(root, app) {
       h("div", { class: "grid grid-4" }, field("CPU above (%)", f.cpuPct), field("Memory above (%)", f.memPct), field("Disk above (%)", f.diskPct), field("For (minutes)", f.forMinutes)),
       check("A container crashes, restart-loops or turns unhealthy", f.containerDown, "Containers you stop from the gate don't count."),
       h("div", { class: "grid grid-4" }, field("Certificate expires within (days)", f.certDays), field("Repeat at most every (minutes)", f.cooldownMin)),
+      check("A container's memory keeps growing", f.memGrowth, "It rose steadily for more than a day, by at least 20% and 100 MB a day."),
       h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off. Certificates renew when a third of their lifetime is left (30 days of 90, 15 of 45), so a certificate threshold below that alerts only when renewal fails."),
       h("fieldset", {}, h("legend", {}, "Webhook"), field("URL", f.webhookURL, "Slack, Discord, Mattermost or any JSON endpoint")),
       h("fieldset", {}, h("legend", {}, "Telegram"),
