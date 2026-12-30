@@ -238,6 +238,10 @@ func NotifyAs(ctx context.Context, a store.AlertSettings, host string, e Event) 
 			errs = append(errs, fmt.Errorf("email: %w", err))
 		}
 	}
+	if tried, failed := notifyChats(ctx, a, host, text, e); tried {
+		sent = true
+		errs = append(errs, failed...)
+	}
 	if !sent {
 		return nil
 	}

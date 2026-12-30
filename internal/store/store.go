@@ -71,6 +71,10 @@ type AlertSettings struct {
 	SMTPPass      string  `json:"smtpPass"`
 	SMTPFrom      string  `json:"smtpFrom"`
 	SMTPTo        string  `json:"smtpTo"`
+	TelegramToken string  `json:"telegramToken,omitempty"`
+	TelegramChat  string  `json:"telegramChat,omitempty"` // a chat's number, or a public @name
+	NtfyURL       string  `json:"ntfyURL,omitempty"`      // https://server/topic
+	NtfyToken     string  `json:"ntfyToken,omitempty"`    // only for a topic that needs one
 }
 
 func DefaultAlerts() AlertSettings {
