@@ -20,7 +20,7 @@ fi
 script=$(cat /mg-job/db.sh)
 # db <container> <action>: runs the fixed script for this database inside a container.
 db() { docker exec -i "$1" sh -c "$script" db "$2"; }
-tables() { db "$1" tables </dev/null | sed 's/^tables[[:space:]]*/==> Tables: /'; }
+tables() { db "$1" tables </dev/null | sed -n 's/^tables[[:space:]]*/==> Tables: /p'; }
 # reason: what a failed command said, from /tmp/err, without restic's JSON around it.
 reason() {
   why=$(sed -n 's/^subprocess docker: //p' /tmp/err | grep . | tail -n 1) || true
@@ -29,12 +29,23 @@ reason() {
   [ -n "$why" ] || why=$(grep . /tmp/err | tail -n 1) || true
   printf '%s' "$why"
 }
-show_err() { grep -v '^{' /tmp/err | tail -c 8000 >&2 || true; }
+# quote: what a database says must not look like a line for the gate.
+quote() { sed 's/^==>/ ==>/'; }
+show_err() { grep -v '^{' /tmp/err | tail -c 8000 | quote >&2 || true; }
 
+# On its own restic tries for a quarter of an hour to reach an address that does not answer.
+# --no-lock: a job killed while it cleaned up leaves a lock that is only removed below.
+say "Opening the destination"
+limit=
+if command -v timeout >/dev/null 2>&1; then limit="timeout 120"; fi
 rc=0
-restic cat config >/dev/null 2>/tmp/err || rc=$?
+$limit restic cat config --no-lock >/dev/null 2>/tmp/err || rc=$?
 case $rc in
 0) ;;
+124|130|143)
+  show_err
+  fail "the destination did not answer within two minutes. For S3 storage, check the endpoint and the region in the backup settings, and this server's firewall"
+  ;;
 10)
   if [ "$MG_ACTION" != backup ]; then fail "there is no backup repository at the destination"; fi
   if [ "$MG_NEW" != 1 ]; then
@@ -100,7 +111,7 @@ restore-test)
   until db "$MG_CONTAINER" ready </dev/null 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$(docker inspect -f '{{.State.Running}}' "$MG_CONTAINER" 2>/dev/null)" != true ]; then
-      docker logs --tail 20 "$MG_CONTAINER" 2>&1 | tail -c 4000 >&2 || true
+      docker logs --tail 20 "$MG_CONTAINER" 2>&1 | tail -c 4000 | quote >&2 || true
       fail "the throw-away database stopped while it was starting"
     fi
     [ $tries -lt 200 ] || fail "the throw-away database did not start in time"
@@ -115,7 +126,10 @@ restore-test)
     show_err
     fail "the backup could not be restored: $(reason)"
   fi
-  tables "$MG_CONTAINER" || fail "the restored tables could not be read"
+  if ! tables "$MG_CONTAINER" 2>/tmp/err; then
+    show_err
+    fail "the restored tables could not be read"
+  fi
   ;;
 *) fail "unknown action" ;;
 esac

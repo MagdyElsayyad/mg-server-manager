@@ -505,6 +505,43 @@ Not in the file: the sign-in (it always comes from `.env`), certificates (issued
 
 To move the gate to a new machine, install it there, restore the file, and point the agents' firewalls (`-allow`) at the new core's IP. The agents keep trusting it because the backup carries the old core's certificate.
 
+## Database backups
+
+**Backups**, on each server's own menu, backs up the PostgreSQL (also PostGIS, TimescaleDB and pgvector), MySQL and MariaDB containers of that server once a day, and proves the backups by restoring them. MongoDB, Redis and plain volumes are not covered.
+
+1. **Settings:** choose where the backups go, at what time (the server's own time zone), and how many to keep (7 daily and 4 weekly by default, and always every backup of the last two days). They go to a folder on the server or to any S3-compatible bucket. The folder may not be, or lead through a link to, a system folder such as `/etc`, and may not be inside a folder only its owner can enter, such as most home folders: the gate could not check it there. A folder on the same disk does not help when that disk is lost; the page warns about it. Give every server its own folder or prefix: servers that share one wait for each other, and need the same password.
+2. **Keep the password.** The gate makes a password that encrypts every backup and shows it once; **Show password** shows it again. Put it in a password manager, *outside this server*: if the server and the password are both lost, nobody can open the backups. The gate's own settings backup does not hold it. Going back to a gate version without database backups erases it from the server the next time that version saves a setting, so copy it first.
+3. **Switch on** the databases to back up. A database is known by its container's name. **History** shows its last 30 runs with their logs, and can give it a time of its own.
+
+How it works:
+
+- Each backup is a full dump (`pg_dumpall`, or `mysqldump`/`mariadb-dump --single-transaction --all-databases`) of everything in that database server, users included, taken while it runs. It is stored with [restic](https://restic.net), encrypted and without repeating what is already there. If the dump fails, nothing is saved and the last good backup stays.
+- Once a day is more than two days old, only its newest backup is kept. After an accident, restore within two days if you need the earlier backup of that same day.
+- If the backups are gone from a destination that had them, the backup fails instead of starting again there, because a disk that is not mounted looks the same. If they were deleted, tick **Start a new repository** in the settings. If the earlier backups turn out to be there still, the next backup fails once and says so, and the gate goes on with them and their password.
+- A backup that is due while Docker does not answer is made as soon as it does.
+- The work runs in a short-lived container from the runner image, one at a time on each server, for at most 6 hours. The dump never passes through the gate. The gate has to be able to sign in with what the database container's own environment says (`POSTGRES_USER`, `MYSQL_ROOT_PASSWORD`, `MARIADB_ROOT_PASSWORD`, or their `_FILE` forms), and that password never leaves the container. A root password changed later inside MySQL makes the backup fail with "Access denied".
+- **Test restore** loads the last good backup into a throw-away database made from the same image, with no network, compares the number of tables in each database with what was there when it was backed up, and removes it. Your real database is not touched. Settings can run this once a week. It needs free disk space for a second copy.
+- A failed backup or restore test, and a database with no good backup for 26 hours (whatever the reason), is reported through the channels under **Alerts** on the core's own server. On other servers it only shows on their Backups page.
+- The S3 key needs to read, write, list and delete. Whoever takes over the server has that key too, so turn on versioning or object lock at the provider.
+
+**Restore by hand.** The gate has no button that restores over a running database. **History → Restore by hand** shows the commands for that database; they also name this server (`--host`), in case others share the destination. For PostgreSQL and a folder they are:
+
+```bash
+read -rsp 'Backup password: ' RESTIC_PASSWORD; export RESTIC_PASSWORD
+# list the backups, then write the newest to a file (delete it afterwards)
+docker run --rm -e RESTIC_PASSWORD -v /var/backups/databases:/repo --entrypoint restic \
+  ghcr.io/magdyelsayyad/mg-server-gate-runner:latest -r /repo snapshots --tag shop-db
+docker run --rm -e RESTIC_PASSWORD -v /var/backups/databases:/repo --entrypoint restic \
+  ghcr.io/magdyelsayyad/mg-server-gate-runner:latest -r /repo dump latest --tag shop-db /shop-db.sql > shop-db.sql
+# load it into a new, empty container with the same POSTGRES_USER, then point your app at that one
+# (errors that this role or database already exists are expected)
+docker exec -i new-database sh -c 'exec psql -U "${POSTGRES_USER:-postgres}" -d postgres' < shop-db.sql
+```
+
+This works without the gate, from any machine with Docker (or restic 0.17 or newer) that can reach the backups. TimescaleDB needs [steps of its own](https://www.tigerdata.com/docs/self-hosted/latest/backup-and-restore) around the last command. After reinstalling the gate, enter the old password under **Settings → Backup password** to go on with the same backups. The new gate does not clean up those made before: they stay until you remove them with `restic forget`.
+
+If you set `GATE_RUNNER_IMAGE` to an image of your own, add `restic` (0.17 or newer) to it.
+
 ## Moving from "Server Gate" to "MG Server Gate"
 
 The images, containers, compose projects and Docker networks now carry the `mg-` prefix: `ghcr.io/magdyelsayyad/mg-server-gate`, container `mg-server-gate`, nginx `mg-gate-nginx`. The settings in `.env` keep their names, and `state/` is reused as is. To move an existing install:

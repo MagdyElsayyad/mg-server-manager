@@ -290,7 +290,7 @@ func TestJobBody(t *testing.T) {
 
 	f, _, _ := Apply(nil, folderInput(), time.Now())
 	f.Ready = true
-	s.set = *f
+	s.set, s.mount = *f, f.Dir
 	body = s.body("runner", "/run/docker.sock")
 	hc := body["HostConfig"].(map[string]any)
 	if hc["NetworkMode"] != "none" || !slices.Contains(hc["Binds"].([]string), "/var/backups/databases:/repo") {

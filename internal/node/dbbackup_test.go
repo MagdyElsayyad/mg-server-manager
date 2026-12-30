@@ -70,6 +70,12 @@ func TestDBBackupAPI(t *testing.T) {
 	}
 	call("PUT", "/db-backups/databases/shop-db", `{"on":true,"at":"04:15"}`, 200)
 	call("PUT", "/db-backups/databases/a%20b", `{"on":true}`, 400)
+	// The page offers only what it found; the API takes nothing else either.
+	call("PUT", "/db-backups/databases/shop-app", `{"on":true}`, 409)
+	call("POST", "/db-backups/databases/shop-app/backup", ``, 409)
+	if got := call("GET", "/db-backups/databases/shop-app", "", 200); strings.Contains(got, "failed") {
+		t.Errorf("a run was recorded for a container that is no database: %s", got)
+	}
 	_ = st.Update(func(s *store.State) error {
 		s.DBBackup.Passwords = map[string]string{"/var/backups/earlier": "EARLIERPW"}
 		return nil

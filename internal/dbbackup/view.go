@@ -159,7 +159,7 @@ func restoreSteps(b *store.DBBackup, name string, g *Good, image string) []Step 
 			opts = `PGOPTIONS="-c timescaledb.restoring=on" `
 		}
 		return append(steps, Step{
-			"Load it into a new, empty PostgreSQL container with the same POSTGRES_USER and the same or a newer version; change new-database to its name. One error is expected: that first role already exists. The passwords in the backup apply afterwards.",
+			"Load it into a new, empty PostgreSQL container with the same POSTGRES_USER and the same or a newer version; change new-database to its name. Errors that say this first role, or a database the new container made itself, already exists are expected. The passwords in the backup apply afterwards.",
 			fmt.Sprintf(`docker exec -i new-database sh -c '%sexec psql -U "${POSTGRES_USER:-postgres}" -d postgres' < %s.sql`, opts, name)})
 	}
 	return append(steps, Step{

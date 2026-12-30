@@ -440,6 +440,57 @@ func TestSameDiskThroughLinks(t *testing.T) {
 	}
 }
 
+// TestBackupFolderThroughLinks: Docker mounts the folder as root and follows links, so one
+// put there after the settings were saved must not lead into a system folder.
+func TestBackupFolderThroughLinks(t *testing.T) {
+	r := newRig(t)
+	r.clean, r.hostRoot = true, t.TempDir()
+	at := func(p string) string { return filepath.Join(r.hostRoot, p) }
+	for _, d := range []string{"/etc", "/mnt/disk", "/srv/shut/inner"} {
+		if err := os.MkdirAll(at(d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, to := range map[string]string{"/srv/bad": "/etc", "/srv/up": "../etc/cron.d", "/srv/top": "/mnt", "/srv/good": "/mnt/disk", "/srv/loop": "loop"} {
+		if err := os.Symlink(to, at(link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	for _, c := range []struct{ dir, mount string }{
+		{"/srv/plain/new", "/srv/plain/new"},
+		{"/srv/good/new/backups", "/mnt/disk/new/backups"},
+		{"/srv/bad", ""}, {"/srv/bad/new", ""}, {"/srv/up", ""}, {"/srv/top", ""}, {"/srv/loop/x", ""}, {"/srv/shut/inner/x", ""},
+	} {
+		if c.dir == "/srv/shut/inner/x" {
+			if err := os.Chmod(at("/srv/shut"), 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(at("/srv/shut"), 0o755) })
+			if _, err := os.Lstat(at("/srv/shut/inner")); err == nil {
+				continue // root sees everything
+			}
+		}
+		_ = r.st.Update(func(s *store.State) error { s.DBBackup.Dir = c.dir; return nil })
+		before := len(r.f.made)
+		run := r.one(t, KindBackup)
+		err := r.CheckFolder(Settings{Kind: KindFolder, Dir: c.dir})
+		if c.mount == "" {
+			if run.State != StateFailed || len(r.f.made) != before || err == nil {
+				t.Errorf("%s: %+v, %d containers made, on saving: %v", c.dir, run, len(r.f.made)-before, err)
+			}
+			continue
+		}
+		if run.State != StateOK || err != nil {
+			t.Errorf("%s: %+v, on saving: %v", c.dir, run, err)
+			continue
+		}
+		body := r.f.made[fmt.Sprintf("made%d", len(r.f.made))]
+		if binds := fmt.Sprint(body["HostConfig"].(map[string]any)["Binds"]); !strings.Contains(binds, c.mount+":/repo") {
+			t.Errorf("%s: %s", c.dir, binds)
+		}
+	}
+}
+
 // TestStuckContainerDoesNotStopBackups: a container Docker cannot remove is tried again,
 // and the daily backups go on.
 func TestStuckContainerDoesNotStopBackups(t *testing.T) {

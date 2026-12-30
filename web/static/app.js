@@ -6,6 +6,7 @@ import { dashboard } from "./dashboard.js";
 import { apps } from "./apps.js";
 import { storage } from "./storage.js";
 import { memory } from "./memory.js";
+import { backups } from "./backups.js";
 
 const root = document.getElementById("app");
 
@@ -15,6 +16,7 @@ const NODE_ROUTES = {
   containers: ["Containers", pages.containers],
   memory: ["Memory", memory],
   storage: ["Storage", storage],
+  backups: ["Backups", backups],
   domains: ["Domains", pages.domains],
   nginx: ["Nginx", pages.nginx],
   alerts: ["Alerts", pages.alerts],

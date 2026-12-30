@@ -99,6 +99,10 @@ func (s *Node) putDBBackupSettings(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := s.dbs.CheckFolder(in.Settings); err != nil {
+		httpx.WriteErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	password := ""
 	ok := s.updateDBBackup(w, func(st *store.State) error {
 		next, generated, err := dbbackup.Apply(st.DBBackup, in, time.Now())
@@ -136,6 +140,20 @@ func dbName(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return name, true
 }
 
+// knownDB answers and returns false when name is no database container of this server.
+func (s *Node) knownDB(w http.ResponseWriter, r *http.Request, name string) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	err := s.dbs.CheckKnown(ctx, name)
+	switch {
+	case errors.Is(err, dbbackup.ErrUnknown):
+		httpx.WriteErr(w, http.StatusConflict, err.Error())
+	case err != nil:
+		httpx.WriteFail(w, err)
+	}
+	return err == nil
+}
+
 func (s *Node) getDBBackup(w http.ResponseWriter, r *http.Request) {
 	if name, ok := dbName(w, r); ok {
 		httpx.WriteJSON(w, http.StatusOK, s.dbs.History(name))
@@ -154,6 +172,9 @@ func (s *Node) putDBBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.On && !s.knownDB(w, r, name) {
 		return
 	}
 	if !s.updateDBBackup(w, func(st *store.State) error {
@@ -177,6 +198,10 @@ func (s *Node) postDBBackupRun(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("action")
 	if kind != dbbackup.KindBackup && kind != dbbackup.KindTest {
 		httpx.WriteErr(w, http.StatusNotFound, "unknown action")
+		return
+	}
+	// The backup of a container that is gone can still be tested.
+	if kind == dbbackup.KindBackup && !s.knownDB(w, r, name) {
 		return
 	}
 	if err := s.dbs.Start(s.bg, name, kind, user(r)); err != nil {

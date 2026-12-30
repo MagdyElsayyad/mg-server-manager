@@ -65,6 +65,7 @@ type spec struct {
 	engine    string
 	container string // the ID the job works on: the database, or the throw-away one
 	snapshot  string // restore test: what to restore
+	mount     string // the backup folder, with its links followed
 	set       store.DBBackup
 }
 
@@ -100,7 +101,7 @@ func (s *spec) body(image, socket string) map[string]any {
 		}
 	} else {
 		env = append(env, "RESTIC_REPOSITORY=/repo")
-		binds = append(binds, s.set.Dir+":/repo")
+		binds = append(binds, s.mount+":/repo")
 		host["NetworkMode"] = "none"
 	}
 	host["Binds"] = binds
@@ -348,6 +349,12 @@ func (m *Manager) runOnce(ctx context.Context, s *spec) (*result, error) {
 	files, err := s.files()
 	if err != nil {
 		return nil, err
+	}
+	if s.set.Kind == KindFolder {
+		// Now, not only when it was saved: a link can be put there at any time.
+		if s.mount, err = m.realFolder(s.set.Dir); err != nil {
+			return nil, err
+		}
 	}
 	id, err := m.dc.Create(ctx, namePrefix+"job-"+newID(), s.body(m.image, sock))
 	if err != nil {

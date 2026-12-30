@@ -25,6 +25,8 @@ import (
 var (
 	// ErrBusy means a backup or restore test is running: they go one at a time.
 	ErrBusy = errors.New("another backup or restore test is running on this server: wait for it to finish")
+	// ErrUnknown means the name belongs to no database container here.
+	ErrUnknown = errors.New("there is no PostgreSQL, MySQL or MariaDB container with this name on this server")
 	// ErrStarting means Docker has not answered yet since the gate started.
 	ErrStarting = errors.New("backups are not ready yet: the gate has just started, or Docker does not answer. Try again in a minute")
 )
@@ -600,33 +602,90 @@ func (m *Manager) dockerDisk(ctx context.Context) (dev uint64, free int64, ok bo
 	return diskOf(p)
 }
 
-// hostPath is where a path of the host is seen from here. Links are followed one by one,
-// because an absolute one starts at the host's /, not at ours. When a part does not exist
-// or cannot be seen, it is the folder before that part, and whole is false.
+// hostPath is where a path of the host is seen from here. When a part does not exist or
+// cannot be seen, it is the folder before that part, and whole is false.
 func (m *Manager) hostPath(p string) (real string, whole bool) {
-	at, todo := "/", strings.Split(p, "/")
+	at, _, err := m.follow(p)
+	return filepath.Join(m.hostRoot, at), err == nil
+}
+
+// follow returns where a path of the host really leads, on the host. Links are followed one
+// by one, because an absolute one starts at the host's /, not at ours. When a part does not
+// exist or cannot be seen, it stops before that part and returns what is left with the error.
+func (m *Manager) follow(p string) (at string, todo []string, err error) {
+	at, todo = "/", strings.Split(p, "/")
 	for links := 0; len(todo) > 0; {
 		next := filepath.Join(at, todo[0]) // at holds no links, so ".." is right too
-		todo = todo[1:]
 		full := filepath.Join(m.hostRoot, next)
 		fi, err := os.Lstat(full)
 		if err != nil {
-			return filepath.Join(m.hostRoot, at), false
+			return at, todo, err
 		}
+		todo = todo[1:]
 		if fi.Mode()&os.ModeSymlink == 0 {
 			at = next
 			continue
 		}
 		to, err := os.Readlink(full)
-		if links++; err != nil || links > 40 {
-			return filepath.Join(m.hostRoot, at), false
+		if links++; err == nil && links > 40 {
+			err = errors.New("too many links")
+		}
+		if err != nil {
+			return at, todo, err
 		}
 		if filepath.IsAbs(to) {
 			at = "/"
 		}
 		todo = append(strings.Split(to, "/"), todo...)
 	}
-	return filepath.Join(m.hostRoot, at), true
+	return at, nil, nil
+}
+
+// realFolder is where the backup folder really is. Docker mounts it as root and follows
+// links, so one that somebody else on the server put in the way must not lead the backups
+// into a system folder.
+func (m *Manager) realFolder(dir string) (string, error) {
+	if m.hostRoot == "" {
+		return dir, nil
+	}
+	at, rest, err := m.follow(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("the gate cannot see where the backup folder %s leads, because it may not look into every folder on the way: choose one outside people's home folders, such as /var/backups/databases", dir)
+	}
+	real := filepath.Join(append([]string{at}, rest...)...)
+	if real != dir && deploy.CheckDir(real) != nil {
+		return "", fmt.Errorf("the backup folder %s is a link that leads to %s, where backups may not go: choose a folder of their own, such as /var/backups/databases", dir, real)
+	}
+	return real, nil
+}
+
+// CheckFolder tells the person who saves the settings what a backup would refuse.
+func (m *Manager) CheckFolder(in Settings) error {
+	dir := strings.TrimSpace(in.Dir)
+	if in.Kind != KindFolder || deploy.CheckDir(dir) != nil {
+		return nil // Apply says what is wrong with the text itself
+	}
+	_, err := m.realFolder(dir)
+	return err
+}
+
+// CheckKnown refuses a name that is neither a database container here nor switched on.
+func (m *Manager) CheckKnown(ctx context.Context, name string) error {
+	if b := m.st.Snapshot().DBBackup; b != nil {
+		if _, on := b.DBs[name]; on {
+			return nil
+		}
+	}
+	found, err := m.Detect(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range found {
+		if f.Name == name {
+			return nil
+		}
+	}
+	return ErrUnknown
 }
 
 // SameDisk reports whether a backup folder is on the disk that holds Docker's volumes.
