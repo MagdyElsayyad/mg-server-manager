@@ -135,6 +135,9 @@ func (m *Manager) issue(ctx context.Context, d store.Domain, skipProbe bool) err
 	if err := m.apply(ctx); err != nil {
 		return err
 	}
+	if d.DNS && m.st.Snapshot().DNS == nil {
+		return ErrNoToken // before Let's Encrypt counts an order that nobody can finish
+	}
 	if !skipProbe && !d.DNS {
 		for _, n := range d.Names {
 			if err := m.Probe(ctx, n); err != nil {

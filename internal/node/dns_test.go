@@ -478,3 +478,56 @@ func TestWildcardConflicts(t *testing.T) {
 		}
 	}
 }
+
+// TestDNSTimeLimit: with a Cloudflare that does not answer, a request of the panel ends
+// in time, also for a domain with many names.
+func TestDNSTimeLimit(t *testing.T) {
+	n, do, _ := dnsNode(t, "example.com")
+	withCert(t, n, store.Domain{Names: []string{"a.example.com", "b.example.com", "c.example.com"}, HTTPS: true, Enabled: true, DNS: true})
+	quit := make(chan struct{})
+	mute := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-quit:
+		}
+	}))
+	t.Cleanup(mute.Close)
+	t.Cleanup(func() { close(quit) })
+	dns01.CloudflareAPI = mute.URL // dnsNode puts it back
+	old := dnsLimit
+	dnsLimit = 50 * time.Millisecond
+	t.Cleanup(func() { dnsLimit = old })
+	for _, c := range [][3]string{
+		{"POST", "/domains/d1/probe", ""},
+		{"PUT", "/dns", `{"token":"` + fakedns.Token + `","names":["a.example.com"]}`},
+	} {
+		got := make(chan string, 1)
+		go func() { got <- do(c[0], c[1], "admin", c[2]).Body.String() }()
+		select {
+		case s := <-got:
+			if !strings.Contains(s, "cannot be reached") {
+				t.Errorf("%s: %s", c[1], s)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s still waits after 5 seconds", c[1])
+		}
+	}
+}
+
+// TestNewDomainShowsItIsWaiting: one certificate is issued at a time, and one proven
+// through DNS takes a while. A new domain behind it must not look as if nobody asked.
+func TestNewDomainShowsItIsWaiting(t *testing.T) {
+	n, do, _ := dnsNode(t, "example.com")
+	withCert(t, n, store.Domain{Names: []string{"old.example.com"}, DNS: true}) // also saves a token
+	for _, c := range [][2]string{{"false", "none"}, {"true", "pending"}} {
+		var d store.Domain
+		w := do("POST", "/domains", "admin", domainBody("https-"+c[0]+".example.com", `,"dns":true,"https":`+c[0]))
+		_ = json.Unmarshal(w.Body.Bytes(), &d)
+		if w.Code != http.StatusCreated || d.Cert.State != c[1] {
+			t.Errorf("https %s: %d, state %q, want %q", c[0], w.Code, d.Cert.State, c[1])
+		}
+	}
+	// Let the request end before the folders of this test go.
+	for end := time.Now().Add(5 * time.Second); n.st.Snapshot().Domains[2].Cert.Error == "" && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+}

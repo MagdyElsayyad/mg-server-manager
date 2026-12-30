@@ -277,6 +277,9 @@ func (s *Node) postDomain(w http.ResponseWriter, r *http.Request) {
 		if err := checkDNS(st, &d); err != nil {
 			return err
 		}
+		if d.HTTPS && d.Enabled {
+			d.Cert.State = "pending" // it may have to wait for another certificate, see planCert
+		}
 		st.Domains = append(st.Domains, d)
 		return nil
 	}); err != nil {
@@ -430,7 +433,9 @@ func (s *Node) postProbe(w http.ResponseWriter, r *http.Request) {
 	out := []result{}
 	probe := func(n string) error { return s.certs.Probe(r.Context(), n) }
 	if d.DNS {
-		probe = dnsProbe(r.Context(), snap.DNS)
+		ctx, cancel := context.WithTimeout(r.Context(), dnsLimit)
+		defer cancel()
+		probe = dnsProbe(ctx, snap.DNS)
 	}
 	for _, n := range d.Names {
 		res := result{Name: n, OK: true}

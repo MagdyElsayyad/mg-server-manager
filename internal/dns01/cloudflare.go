@@ -18,8 +18,9 @@ import (
 var CloudflareAPI = "https://api.cloudflare.com/client/v4"
 
 const (
-	recordTTL = 60  // seconds, the shortest every plan allows
-	maxPages  = 100 // of 50 zones
+	recordTTL = 60   // seconds, the shortest every plan allows
+	maxPages  = 100  // of 50 zones
+	badHeader = 6003 // Cloudflare's code for a token of the wrong length, sent with HTTP 400
 	needs     = "It needs the permissions Zone > Zone > Read and Zone > DNS > Edit"
 )
 
@@ -90,6 +91,7 @@ func (c *Cloudflare) do(ctx context.Context, method, path string, body, out any)
 	var env struct {
 		Success *bool `json:"success"`
 		Errors  []struct {
+			Code    int    `json:"code"`
 			Message string `json:"message"`
 		} `json:"errors"`
 		Result json.RawMessage `json:"result"`
@@ -106,18 +108,19 @@ func (c *Cloudflare) do(ctx context.Context, method, path string, body, out any)
 		}
 		return json.Unmarshal(env.Result, out)
 	}
-	why := fmt.Sprintf("HTTP %d", resp.StatusCode)
+	why, refused := fmt.Sprintf("HTTP %d", resp.StatusCode), false
 	if len(env.Errors) > 0 {
+		refused = env.Errors[0].Code == badHeader
 		msg := strings.ReplaceAll(env.Errors[0].Message, c.token, "(token)")
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
 		why += ": " + msg
 	}
-	switch resp.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("Cloudflare refused the API token (%s). %s", why, needs)
-	case http.StatusTooManyRequests:
+	switch {
+	case refused, resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("Cloudflare refused the API token (%s). Check that it was copied whole and has not expired. %s", why, needs)
+	case resp.StatusCode == http.StatusTooManyRequests:
 		return errors.New("Cloudflare gets too many requests from this account: try again in a few minutes")
 	}
 	return fmt.Errorf("Cloudflare answered %s", why)

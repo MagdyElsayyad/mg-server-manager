@@ -304,11 +304,16 @@ func TestNotVisibleTriesAnyway(t *testing.T) {
 	}
 }
 
+// TestNoToken: without a token there is no proof, so no order is opened for one. Renewal
+// would open another every few hours.
 func TestNoToken(t *testing.T) {
-	m, st, _, _, _ := setup(t, "example.com")
+	m, st, ca, _, _ := setup(t, "example.com")
 	_ = st.Update(func(s *store.State) error { s.DNS = nil; return nil })
 	if err := m.Issue(context.Background(), "d1", false); err != ErrNoToken {
 		t.Fatal(err)
+	}
+	if ca.names != nil {
+		t.Errorf("an order was opened for %v", ca.names)
 	}
 }
 

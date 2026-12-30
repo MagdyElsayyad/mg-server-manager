@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -135,6 +137,17 @@ func TestErrorsHideTheToken(t *testing.T) {
 	if _, err := NewCloudflare(fakedns.Token, "me").Check(context.Background(), []string{"example.com"}); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("a token without DNS access: %v", err)
 	}
+	// What Cloudflare really answers to a token that was not copied whole.
+	short := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":6003,"message":"Invalid request headers"}],"result":null}`))
+	}))
+	defer short.Close()
+	CloudflareAPI = short.URL
+	if _, err := NewCloudflare(fakedns.Token, "me").Check(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "copied whole") {
+		t.Errorf("a token that was cut off: %v", err)
+	}
+	CloudflareAPI = f.URL
 	f.Fail(func(string, string) int { return 429 })
 	if _, err := NewCloudflare(fakedns.Token, "me").Check(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "few minutes") {
 		t.Errorf("too many requests: %v", err)

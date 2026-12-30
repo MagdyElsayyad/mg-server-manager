@@ -17,6 +17,10 @@ import (
 
 const dnsProvider = "cloudflare"
 
+// dnsLimit bounds all calls to Cloudflare for one request of the panel, however many
+// names it asks about. A variable so tests need not wait.
+var dnsLimit = 25 * time.Second
+
 // CoreUser is the user the core names in its own calls. No admin can have this name: it
 // holds a space.
 const CoreUser = "the core"
@@ -125,7 +129,9 @@ func (s *Node) putDNS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cf := dns01.NewCloudflare(set.Token, "")
-	zones, err := cf.Check(r.Context(), names)
+	ctx, cancel := context.WithTimeout(r.Context(), dnsLimit)
+	defer cancel()
+	zones, err := cf.Check(ctx, names)
 	if err != nil {
 		httpx.WriteErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -133,7 +139,7 @@ func (s *Node) putDNS(w http.ResponseWriter, r *http.Request) {
 	// One token serves every domain here: say which others this one leaves out.
 	missing := []string{}
 	for _, d := range s.st.Snapshot().Domains {
-		if d.DNS && d.HTTPS && slices.ContainsFunc(d.Names, func(n string) bool { _, err := cf.Zone(r.Context(), n); return err != nil }) {
+		if d.DNS && d.HTTPS && slices.ContainsFunc(d.Names, func(n string) bool { _, err := cf.Zone(ctx, n); return err != nil }) {
 			missing = append(missing, d.Primary())
 		}
 	}
