@@ -574,6 +574,22 @@ Change these ports only when something else in front of the server handles ports
 
 If you only wanted to free port 80 from another service, stop that service instead and keep 80 and 443 (see "port already allocated" under "Standalone install"). After editing either port, run `sudo docker compose up -d` in `/opt/mg-server-gate`.
 
+## Uptime checks
+
+The **Uptime** page watches your sites from the core, so a server that died is noticed too. Nothing is watched until you choose it: press **Watch all domains** (one check per domain, for its first name), switch on single names, or use **Add address** for any other `http://` or `https://` address, also an internal one. The names come from the domains of every server and from the other sites in their nginx. Wildcard and regular-expression names can't be opened and are left out.
+
+- **The check:** one GET every minute on a new connection, at most 8 at a time and 200 in all, with a limit of 10 seconds (5 to connect to a server that just did not accept a connection). It shows up in access logs as `mg-server-gate-uptime`. Certificates are verified and redirects are not followed. A site in nginx that has an HTTPS block is opened over HTTPS.
+- **Up** is any answer below 500, so a 401, a 403 or a redirect is fine. **Edit** sets a path (for example `/health`) or the one status that counts as up.
+- **Down** is 3 failed tries in a row, 20 seconds apart, so you hear of it within about 2 minutes. The alert goes to the webhook and email of the core's **Alerts** page and says why: DNS, refused, timeout, certificate or the HTTP status. The cooldown set there applies to each site; a site that is still down when it ends is reported then. You also hear when it is back and how long it was down. **Alert me** turns this off per check.
+- **When a server with many sites dies**, each watched site sends its own alert. The first comes as fast as for a single site, the others follow as the 8 places allow: in a simulation, the last of 50 came after about 3 minutes and the last of 150 after about 7, or 5 and 13 minutes when the server accepts connections but never answers. During that time its sites are tried less often than every minute; sites elsewhere are not held up.
+- **Certificates** of sites the gate doesn't manage give one warning when they end within the days set on the core's Alerts page.
+- **A domain you switch off or remove** in the gate is no longer checked and sends no alert. It resumes when you switch it back on.
+- **When the core itself is offline**, you get one message instead of one per site, and the time does not count against them. The gate assumes this when every watched site fails (at least 2 different hosts) and the core's own DNS server gives no answer for up to 3 of their names, nor for the host of your webhook or mail server. With only IP addresses watched, it goes by "no route" errors. It asks no outside service. So if all your sites are in one DNS zone, that zone breaks, and you have no webhook or mail server with a public name, it looks as if the core were offline. If the message can't leave the server, you get it once the network is back.
+
+The page shows the last 24 hours and 30 days. The history is in `uptime.json.gz` in the data folder and survives restarts. The list of checks is part of the settings backup, the history is not.
+
+The core must be able to open the sites itself. If a site works in your browser but shows as down with a timeout, the core's server probably can't reach its own public address (common behind a home router or some NAT setups).
+
 ## Domain targets
 
 | Target | nginx sends traffic to | Use for |

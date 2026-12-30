@@ -235,6 +235,11 @@ func TestCheckURL(t *testing.T) {
 			t.Errorf("the error repeats the password: %v", err)
 		}
 	}
+	for _, in := range []string{"example.com", "example.com:3000/x", "10.0.0.5:3000", "[2001:db8::1]:80", "my_app:8080", "ftp://example.com/"} {
+		if _, err := CheckURL(in); err == nil || !strings.Contains(err.Error(), "must start with http://") {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
 	for in, want := range map[string]string{"": "/", "/health?x=1": "/health?x=1", "//evil.example/": "//evil.example/", "/@evil.example": "/@evil.example"} {
 		if got, err := CheckPath(in); err != nil || got != want {
 			t.Errorf("path %q: %q %v", in, got, err)

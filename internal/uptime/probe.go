@@ -225,12 +225,13 @@ func CheckURL(raw string) (string, error) {
 	if strings.ContainsFunc(raw, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '\\' }) {
 		return "", errors.New("the address cannot hold spaces, backslashes or control characters")
 	}
+	// Before parsing, which fails on "10.0.0.5:3000" without saying what is missing.
+	if low := strings.ToLower(raw); !strings.HasPrefix(low, "http://") && !strings.HasPrefix(low, "https://") {
+		return "", errors.New("the address must start with http:// or https://")
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", errors.New("this is not a valid address")
-	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" {
-		return "", errors.New("the address must start with http:// or https://")
 	}
 	if u.User != nil {
 		return "", errors.New("leave the user name and password out of the address")
@@ -305,6 +306,16 @@ func target(rawURL string) string {
 func hostOf(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// siteOf is the host name whose site an address opens. An address with a port of its own
+// opens something else on that machine, so it has none.
+func siteOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Port() != "" {
 		return ""
 	}
 	return u.Hostname()

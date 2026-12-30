@@ -3,6 +3,7 @@ import { api, setAuthLost, field, current, href, DOCS_URL, REPO_URL, AUTHOR_URL,
 import * as pages from "./pages.js";
 import { servers } from "./servers.js";
 import { dashboard } from "./dashboard.js";
+import { uptime } from "./uptime.js";
 import { apps } from "./apps.js";
 import { storage } from "./storage.js";
 import { memory } from "./memory.js";
@@ -21,6 +22,7 @@ const NODE_ROUTES = {
 };
 const GLOBAL_ROUTES = {
   dashboard: ["Dashboard", dashboard],
+  uptime: ["Uptime", uptime],
   servers: ["Servers", servers],
   apps: ["Apps", apps],
   "all-domains": ["All domains", pages.allDomains, "domains"], // #/domains is an old link to the core's own

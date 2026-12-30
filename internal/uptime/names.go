@@ -294,7 +294,7 @@ func (m *Manager) Candidates(ctx context.Context) ([]Candidate, []Unread) {
 	defer m.mu.Unlock()
 	taken := map[string]bool{}
 	for _, c := range m.checks {
-		taken[hostOf(c.URL)] = true
+		taken[siteOf(c.URL)] = true
 	}
 	out, bad := []Candidate{}, []Unread{}
 	for _, s := range m.servers {

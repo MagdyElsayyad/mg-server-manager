@@ -703,6 +703,25 @@ func TestLimitsAndSpread(t *testing.T) {
 	if l := r.m.Status().Checks; len(l) != 1 || l[0].ID != "z" {
 		t.Fatalf("loaded: %+v", l)
 	}
+
+	// One with too many entries still lets the panel remove and change them.
+	_ = r.st.Update(func(s *store.State) error {
+		s.Uptime.Checks = nil
+		for i := range MaxChecks + 2 {
+			s.Uptime.Checks = append(s.Uptime.Checks, store.UptimeCheck{ID: fmt.Sprint(i), Kind: KindURL, URL: fmt.Sprintf("http://s%03d.example.com/", i)})
+		}
+		return nil
+	})
+	mute := true
+	if err := r.m.Edit("1", Input{Mute: &mute}); err != nil {
+		t.Errorf("edit with too many: %v", err)
+	}
+	if err := r.m.Remove("1"); err != nil {
+		t.Errorf("remove with too many: %v", err)
+	}
+	if err := r.m.Add(Input{URL: &u}); !errors.As(err, &in) {
+		t.Errorf("add with too many: %v", err)
+	}
 }
 
 func TestSpan(t *testing.T) {
@@ -762,6 +781,23 @@ func TestRestartWhileSending(t *testing.T) {
 	r.start()
 	r.run(2 * time.Hour)
 	r.want() // delivered, so once is enough
+}
+
+// Another port of a domain is another service: watching it says nothing about the domain,
+// and its certificate is not the one the gate renews.
+func TestOtherPortOfOwnDomain(t *testing.T) {
+	r := newRig(t)
+	r.names[Local] = []Name{domain("own.example.com"), domain("two.example.com")}
+	r.add("http://own.example.com:3000/health", "https://two.example.com/health")
+	if got, _ := r.m.Candidates(context.Background()); len(got) != 1 || got[0].Name != "own.example.com" {
+		t.Fatalf("candidates %+v", got)
+	}
+	r.add("https://two.example.com:9443")
+	r.certEnd["two.example.com"] = r.now().Add(5*24*time.Hour + time.Hour)
+	r.run(10 * time.Minute)
+	if !r.view("two.example.com:9443").CertSoon || r.view("two.example.com/health").CertSoon {
+		t.Fatal("certSoon")
+	}
 }
 
 func TestCertificateOfTypedAddressOnOwnDomain(t *testing.T) {

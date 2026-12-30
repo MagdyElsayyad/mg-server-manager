@@ -161,7 +161,7 @@ func (m *Manager) certSoon(c *check, now time.Time) (soon, sure bool) {
 	// An address typed by hand may be on one of the gate's domains.
 	sure = true
 	for _, s := range m.servers {
-		if n, ok := m.lookup(s.id, hostOf(c.URL)); ok && n.Kind == KindDomain {
+		if n, ok := m.lookup(s.id, siteOf(c.URL)); ok && n.Kind == KindDomain {
 			return false, true
 		}
 		if l := m.lists[s.id]; c.Kind == KindURL && (l == nil || l.domains.tried.IsZero()) {

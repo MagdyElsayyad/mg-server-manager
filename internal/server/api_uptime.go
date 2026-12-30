@@ -133,7 +133,9 @@ func (s *Server) postUptimeWatch(w http.ResponseWriter, r *http.Request, u store
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	err := s.uptime.m.Watch(r.Context(), in.Names)
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	err := s.uptime.m.Watch(ctx, in.Names)
 	if err == nil {
 		log.Printf("uptime: %s started checking %d names", u.Name, len(in.Names))
 	}

@@ -38,6 +38,7 @@ export function svg(tag, attrs, ...kids) {
 const P = {
   overview: "M3 13h4v8H3zM10 3h4v18h-4zM17 9h4v12h-4z",
   dashboard: "M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z",
+  uptime: "M3 12h4l3-8 4 16 3-8h4",
   containers: "M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10",
   memory: "M3 7h18v10H3zM7 7v5M12 7v5M17 7v5M6 17v3M12 17v3M18 17v3",
   gauge: "M4 18a9 9 0 1116 0M12 15l4-5",

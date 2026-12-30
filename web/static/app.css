@@ -465,6 +465,26 @@ dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
+/* uptime page: half hours of the last day, then the list as cards on a phone */
+.up-bar { display: block; width: 192px; height: 20px; }
+.up-bar rect { fill: var(--good); }
+.up-bar .bad { fill: var(--critical); }
+.up-bar .none { fill: var(--border-strong); }
+.up-name { overflow-wrap: anywhere; }
+.up-state { max-width: 340px; }
+.up-table td:first-child { min-width: 170px; }
+@media (max-width: 640px) {
+  .up-table, .up-table tbody { display: block; }
+  .up-table thead { display: none; }
+  .up-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .up-table tr:last-child { border-bottom: 0; }
+  .up-table td { padding: 0; border: 0; min-width: 0; }
+  .up-table td:first-child, .up-table .up-state, .up-table td:last-child { grid-column: 1 / -1; }
+  .up-table td:nth-child(4) { grid-column: 1 / -1; order: 1; }
+  .up-table td:last-child { order: 2; }
+  .up-table .actions { justify-content: flex-start; flex-wrap: wrap; }
+}
+
 /* ---- peak usage ------------------------------------------------------------------ */
 .peaks td.peak { min-width: 160px; vertical-align: top; }
 .peaks td { vertical-align: top; }

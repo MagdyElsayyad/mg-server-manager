@@ -68,11 +68,13 @@ func (m *Manager) update(fn func([]store.UptimeCheck) ([]store.UptimeCheck, erro
 		if s.Uptime != nil {
 			list = s.Uptime.Checks
 		}
+		before := len(list)
 		list, err := fn(list)
 		if err != nil {
 			return err
 		}
-		if len(list) > MaxChecks {
+		// A restored backup may hold more: then removing one must still work.
+		if len(list) > max(MaxChecks, before) {
 			return bad("the core checks at most %d addresses", MaxChecks)
 		}
 		s.Uptime = &store.UptimeSettings{Checks: list}
