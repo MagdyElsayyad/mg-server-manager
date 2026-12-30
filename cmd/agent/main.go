@@ -1,7 +1,8 @@
 // Command agent is mg-server-gate-agent: it lets an MG Server Gate core control this
 // server (metrics, Docker, nginx domains, alerts). It has no UI and no sign-in: only
 // the core, from the addresses in GATE_AGENT_ALLOW and holding the certificate named
-// in GATE_AGENT_TOKEN, can talk to it.
+// in GATE_AGENT_TOKEN, can talk to it. With GATE_AGENT_CONNECT it opens no port and
+// connects to the core instead, for a server the core cannot reach.
 package main
 
 import (
@@ -53,9 +54,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("GATE_AGENT_TOKEN: %w", err)
 	}
-	allow, err := agent.NewAllowlist(cfg.AgentAllow)
-	if err != nil {
-		return fmt.Errorf("GATE_AGENT_ALLOW: %w", err)
+	allow := &agent.Allowlist{} // stays empty when this agent connects to the core
+	if cfg.AgentConnect == "" {
+		if allow, err = agent.NewAllowlist(cfg.AgentAllow); err != nil {
+			return fmt.Errorf("GATE_AGENT_ALLOW: %w", err)
+		}
 	}
 	st, err := store.Open(filepath.Join(cfg.DataDir, "state.json"))
 	if err != nil {
@@ -117,7 +120,11 @@ func run() error {
 		}
 	}()
 	go func() {
-		if err := as.ListenAndServe(ctx, cfg.AgentListen); err != nil {
+		serve := func() error { return as.ListenAndServe(ctx, cfg.AgentListen) }
+		if cfg.AgentConnect != "" {
+			serve = func() error { return as.ConnectAndServe(ctx, cfg.AgentConnect) }
+		}
+		if err := serve(); err != nil {
 			errc <- err
 		}
 	}()

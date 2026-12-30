@@ -25,6 +25,10 @@ services:
       GATE_SAMPLE_INTERVAL: ${GATE_SAMPLE_INTERVAL:-15s}
       # Image app deploys run in (empty: ghcr.io/magdyelsayyad/mg-server-gate-runner:latest).
       GATE_RUNNER_IMAGE: ${GATE_RUNNER_IMAGE:-}
+      # Where agents behind NAT connect to this core, for example :7444 (empty: off).
+      # Publish that port too, in a docker-compose.override.yml next to this file:
+      #   services: { gate: { ports: ['7444:7444'] } }
+      GATE_LINK_LISTEN: ${GATE_LINK_LISTEN:-}
     volumes:
       # Controls containers. Anyone who can sign in to the gate is root on this host.
       - /var/run/docker.sock:/var/run/docker.sock
