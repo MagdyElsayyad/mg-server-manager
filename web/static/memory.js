@@ -187,11 +187,20 @@ export function memory(root) {
       case "no-swap": return ["This server has no swap", "When memory runs out, Linux can only stop a program. A swap file of 2 to 4 GB gives it room."];
       case "swapped": return g && [`Restarting ${nameOf(g)} frees ${bytes(g.swap)} of swap`, "It holds more in swap than in memory. If it grows back after every restart, it probably leaks memory.", btn("Restart", act?.restart)];
       case "near-limit": return g && [`${nameOf(g)} uses ${pct(t.value)} of its memory limit`, `Docker stops it when it needs more than ${bytes(g.limit)}.`, btn("Change limit", act?.limit), btn("Restart", act?.restart)];
+      case "growing": return g && t.growth && [`${nameOf(g)}: memory keeps growing`, growthText(t.growth), btn("Restart", act?.restart), btn(g.limit ? "Change limit" : "Set limit", act?.limit)];
       case "no-limit": return groups.length && [`${groups.length} container${groups.length > 1 ? "s have" : " has"} no memory limit`, "If one of them leaks, it can take all of the server's memory. Pick one to give it a limit:",
         ...groups.slice(0, 8).map(x => btn(x.name, actionsOf(x)?.limit)), groups.length > 8 ? h("span", { class: "muted small" }, `and ${groups.length - 8} more in the list below`) : null];
       case "oom": return [`Linux stopped ${t.value} program${t.value > 1 ? "s" : ""} for lack of memory since the server started`, ["Containers that went over their own limit count too. On the server, ", h("code", {}, "sudo journalctl -k | grep -i oom"), " shows which."]];
     }
     return null; // a rule from a newer agent
+  }
+
+  // Why it grows is not known here: a cache that fills up looks the same as a mistake.
+  function growthText({ from, to, hours, perHour, limit, limitIn }) {
+    const when = limitIn < 1.5 ? "within about an hour" : limitIn < 48 ? `in about ${Math.round(limitIn)} hours` : `in about ${Math.round(limitIn / 24)} days`;
+    return [`From ${bytes(from)} to ${bytes(to)} in ${Math.round(hours)} hours, about ${bytes(perHour)} an hour. `,
+      limit ? `At this rate it reaches its limit of ${bytes(limit)} ${when}. ` : "It has no memory limit to stop it. ",
+      "A restart frees the memory. If it grows again, look for a cache without a maximum size, or something the app never lets go of."];
   }
 
   function renderTips() {

@@ -79,6 +79,8 @@ type MemReport struct {
 	Groups   []MemGroup   `json:"groups"`
 	Tips     []MemTip     `json:"tips"`
 	PM2      []pm2.Daemon `json:"pm2,omitempty"` // PM2 daemons on the host itself
+
+	growing map[string]MemGrowth // by container name
 }
 
 // Memory reads the report. selfID is the gate's own container id or a prefix of it.
@@ -99,6 +101,7 @@ func (c *Collector) Memory(selfID string) MemReport {
 			g.Limit = stats[g.Name].MemLimit
 		}
 	}
+	rep.growing = c.MemGrowth()
 	rep.Tips = memTips(&rep, stats)
 	return rep
 }

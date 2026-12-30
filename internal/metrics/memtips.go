@@ -9,11 +9,14 @@ type MemTip struct {
 	Level  string   `json:"level"`            // critical, warning or info
 	Groups []string `json:"groups,omitempty"` // MemGroup IDs
 	Value  float64  `json:"value,omitempty"`
+
+	Growth *MemGrowth `json:"growth,omitempty"` // for the growing rule
 }
 
 const (
 	tipSwapped   = 200 << 20 // swap a restart is worth suggesting for
 	maxSwapTips  = 3
+	maxGrowTips  = 5
 	tipNearLimit = 85 // percent of a container's own limit
 )
 
@@ -52,7 +55,7 @@ func memTips(r *MemReport, stats map[string]CtrSample) []MemTip {
 	}
 
 	var unlimited []string
-	swapped := 0
+	swapped, growing := 0, 0
 	for _, g := range r.Groups { // largest first
 		if g.Limit > 0 {
 			if p := pct(g.Mem, g.Limit); p >= tipNearLimit {
@@ -60,6 +63,11 @@ func memTips(r *MemReport, stats map[string]CtrSample) []MemTip {
 			}
 		} else if _, sampled := stats[g.Name]; g.Kind == "container" && sampled && !g.Self {
 			unlimited = append(unlimited, g.ID)
+		}
+		if grown, ok := r.growing[g.Name]; ok && g.Kind == "container" && growing < maxGrowTips {
+			add("growing", "warning", 0, g.ID)
+			tips[len(tips)-1].Growth = &grown
+			growing++
 		}
 		restartable := (g.Kind == "container" || g.Kind == "pm2") && !g.Self
 		if restartable && g.Swap >= tipSwapped && g.Swap > g.Mem && swapped < maxSwapTips {
