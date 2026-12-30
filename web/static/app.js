@@ -69,7 +69,10 @@ function loginScreen() {
     } catch (ex) {
       btn.disabled = false;
       err.textContent = ex.message;
-      if (ex.body?.needCode) { codeBox.hidden = false; code.focus(); code.select(); return; }
+      if (ex.body?.needCode) {
+        if (codeBox.hidden && ex.status === 401) err.textContent = ""; // nothing went wrong yet: the field says what to do
+        codeBox.hidden = false; code.focus(); code.select(); return;
+      }
       pw.select();
     }
   });

@@ -524,7 +524,7 @@ sudo docker compose up -d
 
 The gate holds the Docker socket, so **anyone who can sign in is effectively root on the server.** With agents, that means root on every linked server too, so the core's password and allowlist protect them all. It is built around that:
 
-- Sign-in is a username and password, set in `.env` (`GATE_ADMIN_USER`, `GATE_ADMIN_PASSWORD`, at least 12 characters). The gate stores only a bcrypt hash and re-applies `.env` at every start. Use a long random password: with no second factor, the password and the IP allowlist are the only locks. Keep `.env` readable only by root (`setup` creates it with mode 600).
+- Sign-in is a username and password, set in `.env` (`GATE_ADMIN_USER`, `GATE_ADMIN_PASSWORD`, at least 12 characters). The gate stores only a bcrypt hash and re-applies `.env` at every start. Use a long random password, and turn on [two-factor sign-in](#two-factor-sign-in): without it, the password and the IP allowlist are the only locks. Keep `.env` readable only by root (`setup` creates it with mode 600).
 - An IP allowlist (from `GATE_ALLOWED_IPS` plus the list in Settings) is checked before anything else. Only `/healthz`, the ACME challenge path and app webhooks (`/hooks/<app id>`) are open to everyone. A webhook is refused unless it carries the app's HMAC signature (or GitLab token), and it can only deploy the app's own branch to the servers you chose. A webhook never deploys the commit its body names: the core reads the branch's tip from the git host and deploys that, so a delivery sent again later can't roll an app back. Each delivery ID is accepted once, and an address that keeps sending wrongly signed deliveries to an app is refused for 15 minutes.
 - App deploy keys, access tokens and `.env` contents are stored in the core's `state.json` (mode 600). Back it up and keep it private.
 - Sign-ins are limited to 8 failures per IP per 15 minutes. The IP is the connection's own unless it comes from the gate's nginx (or `GATE_TRUSTED_PROXIES`), so a client can't pick another one with `X-Forwarded-For`. Behind nginx, with Cloudflare trusted (**Settings → Cloudflare**), Cloudflare's edge is skipped too, so a visit through Cloudflare counts against the visitor, not the edge server. Sessions live in memory for 12 hours, so a restart signs everyone out.
@@ -534,9 +534,24 @@ The gate holds the Docker socket, so **anyone who can sign in is effectively roo
 - The container runs with a read-only filesystem, no Linux capabilities and `no-new-privileges`.
 - To control a host's PM2 apps, the gate starts a container for about half a second per request. It runs as the user PM2 runs as, with only that user's PM2 folder mounted (read-only), and no network or capabilities. PM2 also holds each app's environment: only names, ids and states leave that container.
 
+### Two-factor sign-in
+
+**Settings → Two-factor sign-in → Turn on** asks for your password, shows a QR code for any authenticator app, and turns it on once you enter the code the app shows. After that, signing in, making a settings backup, and changing or turning off two-factor all need the password and a code. Turning it on signs out every other session.
+
+- You get 10 recovery codes, shown once. Each one works once in place of a code, for when the phone is lost. The gate keeps only their hashes. **New recovery codes** replaces them.
+- Every code works once. Wrong codes count toward the 8 tries per IP. After 10 wrong codes in a row from any addresses, codes from the app are refused for 15 minutes, and twice as long after each further wrong one, up to a day. Recovery codes still work then. Only someone who knows the password can cause this, so if it was not you, change the password.
+- Codes depend on the time: if a right code is refused, check the clocks of the phone and the server.
+- Changing the password in `.env` keeps two-factor on. Changing `GATE_ADMIN_USER` makes a new account, which starts without it. A settings backup does not carry it: after a restore on a new machine, turn it on again.
+
 ### Locked out?
 
 Forgot the password, or want to change it: edit `GATE_ADMIN_PASSWORD` in `.env` on the server, then run `docker compose up -d`. The new password replaces the old one at start-up.
+
+Lost the phone and the recovery codes: run this on the server, then sign in right away with your username and password. It turns two-factor sign-in off; turn it on again in Settings. If the disk is full, free some space first, because the gate has to save the change.
+
+```bash
+sudo docker exec mg-server-gate /mg-gate reset-2fa
+```
 
 Allowlist lockout: set `GATE_ALLOWED_IPS=<your ip>` in `.env` and run `docker compose up -d`.
 
@@ -637,7 +652,7 @@ Layout:
 ## Known limits
 
 - The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`).
-- One admin account, password only (no two-factor).
+- One admin account, with a password and optional two-factor codes (no passkeys).
 - No wildcard certificates, because those need a DNS challenge.
 - Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).

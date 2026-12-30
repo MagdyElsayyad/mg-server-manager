@@ -89,6 +89,7 @@ func (s *Server) checkCode(name, code string, refused int, then func()) (int, st
 	if u.TOTP != nil {
 		if status, msg := s.spendCode(u, code, refused); status != 0 {
 			if resetErr != nil { // or the admin waits for a reset that never comes
+				status = http.StatusInternalServerError // sign-in shows this at once, unlike the plain question for a code
 				msg += ". The reset-2fa request could not be saved (is the disk full?): free some space on the server and try again"
 			}
 			return status, msg
@@ -145,7 +146,7 @@ func (s *Server) spendCode(u *store.User, code string, refused int) (int, string
 			t.until = now.Add(lockTime(t.wrong))
 		}
 		log.Printf("auth: wrong two-factor code for %q after the right password (%d in a row)", u.Name, t.wrong)
-		return refused, err.Error()
+		return refused, "the code is wrong: enter the newest one. If that fails too, check the clocks of your phone and the server"
 	case err != nil:
 		return http.StatusInternalServerError, err.Error()
 	}

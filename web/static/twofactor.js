@@ -13,14 +13,17 @@ function codeInput() {
 
 const errorBox = () => h("div", { class: "error-text", role: "alert" });
 
-// codeField() is a field for a form that asks for the password again. It shows once
-// two-factor is known to be on. Give asked() the error of a refused request: it reports
+// Tells the code field of the backup form, below the card, whether two-factor is on.
+let showCodeField = () => {};
+
+// codeField() is a field for a form that asks for the password again. It shows while the
+// card says two-factor is on. Give asked() the error of a refused request: it reports
 // whether the code was the reason, and moves there.
 export function codeField() {
   const input = codeInput();
   const el = field("Two-factor code", input, CODE_HINT);
   el.hidden = true;
-  api.get("/api/session").then(s => { if (s.twoFactor) el.hidden = false; }).catch(() => {});
+  showCodeField = on => { el.hidden = !on; };
   return {
     el,
     get value() { return input.value.trim(); },
@@ -71,7 +74,14 @@ export function twoFactorCard() {
     const f = h("form", { class: "form" }, intro, fields, err, h("div", { class: "form-actions" }, cancel, ok));
     f.addEventListener("submit", e => {
       e.preventDefault(); err.textContent = "";
-      busy(ok, async () => { try { await send(); } catch (ex) { err.textContent = ex.message; } });
+      busy(ok, async () => {
+        try { await send(); } catch (ex) {
+          err.textContent = ex.status ? ex.message : "The gate did not answer. Try again in a moment.";
+          // Select what was wrong, so that typing replaces it.
+          const inputs = f.querySelectorAll("input"), wrong = inputs[ex.body?.needCode ? inputs.length - 1 : 0];
+          wrong.focus(); wrong.select();
+        }
+      });
     });
     show(f);
     f.querySelector("input").focus();
@@ -100,6 +110,7 @@ export function twoFactorCard() {
     ], field("6-digit code", code), "Turn on", async () => {
       const r = await api.post("/api/2fa/enable", { code: code.value });
       state.replaceChildren(badge("good", "On"));
+      showCodeField(true);
       recovery(r.recoveryCodes, "Two-factor sign-in is on, and every other session was signed out.");
     });
   }
@@ -135,15 +146,19 @@ export function twoFactorCard() {
         : h("div", { class: "callout warning" }, h("p", {}, `${left === 0 ? "No recovery codes" : left === 1 ? "Only 1 recovery code" : `Only ${left} recovery codes`} left. Make new ones, so a lost phone does not lock you out.`)),
       h("div", { class: "form-actions" },
         h("button", { class: "danger", type: "button", onclick: () => confirmStep("From then on the password alone signs you in.", "Turn off", "/api/2fa/disable",
-          () => { toast("Two-factor sign-in is off"); return load(); }, true) }, "Turn off"),
-        h("button", { type: "button", onclick: () => confirmStep("The codes you have now stop working.", "Make new codes", "/api/2fa/recovery-codes",
+          () => { toast("Two-factor sign-in is off"); return load(true); }, true) }, "Turn off"),
+        h("button", { type: "button", onclick: () => confirmStep("The recovery codes you have now stop working.", "Make new codes", "/api/2fa/recovery-codes",
           r => recovery(r.recoveryCodes, "New recovery codes are ready. The old ones no longer work.")) }, "New recovery codes")));
   }
 
-  async function load() {
+  // back: a step ended, and the button that had the focus is gone.
+  async function load(back) {
     try {
       const s = await api.get("/api/session");
+      if (!s.authenticated) return location.reload(); // signed out meanwhile: this is not "off"
+      showCodeField(s.twoFactor);
       s.twoFactor ? on(s.recoveryLeft) : off();
+      if (back) body.querySelector("button").focus();
     } catch (ex) {
       show(h("div", { class: "error-text", role: "alert" }, ex.message),
         h("div", { class: "form-actions" }, h("button", { type: "button", onclick: load }, "Try again")));

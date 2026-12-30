@@ -243,7 +243,7 @@ func TestTwoFactorSignIn(t *testing.T) {
 	if a := r.signIn("203.0.113.6", testPass, ""); a.code != 401 || !a.body.NeedCode || a.cookie != nil {
 		t.Fatalf("no code: %d %s", a.code, a.raw)
 	}
-	if a := r.signIn("203.0.113.6", testPass, r.wrong(secret)); a.code != 401 || !a.body.NeedCode || a.cookie != nil {
+	if a := r.signIn("203.0.113.6", testPass, r.wrong(secret)); a.code != 401 || !a.body.NeedCode || a.cookie != nil || !strings.Contains(a.body.Error, "clocks") {
 		t.Fatalf("wrong code: %d %s", a.code, a.raw)
 	}
 	code := r.code(secret)
@@ -580,7 +580,7 @@ func TestTwoFactorWithoutDisk(t *testing.T) {
 	_ = os.Chmod(dir, 0o500)
 	for _, bad := range []string{"", r.wrong(secret)} {
 		a := r.signIn("203.0.113.4", testPass, bad)
-		if a.code != 401 || a.cookie != nil || !a.body.NeedCode || !strings.Contains(a.body.Error, "reset-2fa request could not be saved") || strings.Contains(a.raw, dir) {
+		if a.code != 500 || a.cookie != nil || !a.body.NeedCode || !strings.Contains(a.body.Error, "reset-2fa request could not be saved") || strings.Contains(a.raw, dir) {
 			t.Fatalf("reset that cannot be saved, code %q: %d %s", bad, a.code, a.raw)
 		}
 	}
