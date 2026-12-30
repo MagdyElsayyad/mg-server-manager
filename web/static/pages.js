@@ -5,6 +5,7 @@ import {
   empty, field, check, meter, poll, streamInto,
 } from "./lib.js";
 import { peaksCard, containerPeaks, clearContainerPeaks } from "./peaks.js";
+import { twoFactorCard, codeField } from "./twofactor.js";
 import { serverApps } from "./apps.js";
 
 const RANGES = [["1h", "1 hour"], ["6h", "6 hours"], ["24h", "24 hours"], ["168h", "7 days"]];
@@ -839,6 +840,7 @@ const MIN_PASSPHRASE = 12;
 function backupForm() {
   // Download: the admin's password again, and a passphrase the file is encrypted with.
   const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const code = codeField();
   const pass = h("input", { type: "password", autocomplete: "new-password", minlength: String(MIN_PASSPHRASE), required: true });
   const pass2 = h("input", { type: "password", autocomplete: "new-password", required: true });
   const dlErr = h("div", { class: "error-text", role: "alert" });
@@ -846,6 +848,7 @@ function backupForm() {
   const dlNote = h("div", { class: "small", role: "status" });
   const dlForm = h("form", { class: "form" },
     field("Your password", pw, "The admin password, asked again because the file holds every secret"),
+    code.el,
     field("Passphrase for the file", pass, `At least ${MIN_PASSPHRASE} characters. Without it the backup cannot be restored: keep it apart from the file.`),
     field("Passphrase again", pass2),
     dlErr, h("div", { class: "row" }, dlBtn), dlNote);
@@ -856,13 +859,14 @@ function backupForm() {
     if (pass.value !== pass2.value) { dlErr.textContent = "The two passphrases differ."; pass2.focus(); return; }
     busy(dlBtn, async () => {
       try {
-        const r = await api.post("/api/backup", { password: pw.value, passphrase: pass.value });
+        const r = await api.post("/api/backup", { password: pw.value, passphrase: pass.value, code: code.value });
         const blob = new Blob([JSON.stringify(r.file, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = h("a", { href: url, download: r.name || "mg-server-gate-backup.json" });
         document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         pw.value = pass.value = pass2.value = "";
+        code.clear();
         if (r.missing?.length) {
           dlNote.replaceChildren(h("div", { class: "callout warning" },
             h("p", {}, "Saved, but the domains of these servers are not in it because they could not be reached:"),
@@ -870,7 +874,7 @@ function backupForm() {
         } else toast("Backup downloaded");
       } catch (ex) {
         dlErr.textContent = ex.message;
-        if (ex.status === 403) pw.focus();
+        if (!code.asked(ex) && ex.status === 403) pw.focus();
       }
     });
   });
@@ -937,6 +941,7 @@ export function settings(root, app) {
   root.append(h("div", { class: "page" }, pageHead("Settings", app.user),
     h("div", { class: "card" }, h("div", { class: "form" }, h("h2", {}, "Password"),
       h("p", { class: "muted" }, "The admin password comes from GATE_ADMIN_PASSWORD in the gate's .env file. To change it, edit .env on the server and run: docker compose up -d"))),
+    twoFactorCard(),
     h("div", { class: "card" }, ipBox),
     h("div", { class: "card" }, backupForm())));
 
