@@ -1,5 +1,5 @@
 import { h, icon } from "./dom.js";
-import { api, bytes, pct, ago, toast, fail, busy, confirmDialog, drawer, badge, empty, field, meter, poll, setAuthLost } from "./lib.js";
+import { api, bytes, pct, ago, toast, fail, busy, confirmDialog, drawer, badge, empty, field, check, meter, poll, setAuthLost } from "./lib.js";
 
 // ---- Servers: the core's own server and every agent it controls ----------------
 
@@ -176,7 +176,7 @@ export function servers(root, app) {
       const versionWarn = !s.local && s.status.version && coreVersion && s.status.version !== coreVersion;
       return h("tr", {},
         h("td", {}, open, h("div", { class: "cell-sub" },
-          s.local ? "where this panel runs" : `${s.address}:${s.port}`,
+          s.local ? "where this panel runs" : s.dialIn ? (s.address ? `connects from ${s.address}` : "connects to this core") : `${s.address}:${s.port}`,
           s.status.hostname && s.status.hostname !== s.name ? ` · ${s.status.hostname}` : "")),
         h("td", {}, stateBadge(s),
           !s.local && !s.status.online && s.status.error ? h("div", { class: "error-text" }, s.status.error) : null,
@@ -257,16 +257,65 @@ function copyButton(getText, label = "Copy") {
 }
 
 // showToken shows (mode "get") or replaces (mode "new") a server's token, with the
-// command that installs the agent.
+// command that installs the agent. Mode "switch" shows how to change an installed one.
 async function showToken(s, mode) {
   let t;
   try {
     t = mode === "new" ? await api.post(`/api/servers/${encodeURIComponent(s.id)}/token`) : await api.get(`/api/servers/${encodeURIComponent(s.id)}/token`);
   } catch (e) { fail(e); return; }
+  if (mode === "switch") { switchDrawer(t); return; }
   installDrawer(t, mode === "new" ? `New token for ${t.name}` : `Install the agent on ${t.name}`);
 }
 
+// dialInDrawer is installDrawer for a server whose agent connects to this core.
+function dialInDrawer(t, title) {
+  const addrIn = h("input", { type: "text", value: t.connect, spellcheck: "false" });
+  const cmd = h("pre", { class: "out cmd", tabindex: "0", "aria-label": "Install command" });
+  const tok = h("pre", { class: "out cmd", tabindex: "0", "aria-label": "Token" }, t.token);
+  const build = () => t.command.replace(`-connect '${t.connect}'`, () => `-connect '${addrIn.value.trim().replace(/'/g, "")}'`);
+  const sync = () => { cmd.textContent = build(); };
+  addrIn.addEventListener("input", sync);
+  sync();
+  drawer(title,
+    h("ol", { class: "stack steps" },
+      h("li", {}, h("strong", {}, "Where the agent finds this core. "),
+        "This core's public IP and its link port (GATE_LINK_LISTEN). Change the port if you published it under another number. A domain works only if it points straight at this server: a proxy such as Cloudflare does not pass this port on."),
+      field("This core's address and link port", addrIn),
+      h("li", {}, h("strong", {}, "Open that port on this core, "), "in its cloud firewall or security group. The new server needs no open port for the gate."),
+      h("li", {}, h("strong", {}, "On the new server, "), "with Docker installed, run:"),
+      cmd, h("div", { class: "row" }, copyButton(build, "Copy command")),
+      h("li", {}, "Within about 15 seconds the server shows as ", h("strong", {}, "Online"), " here. If not, the agent's log says why: docker logs mg-server-gate-agent.")),
+    h("details", {}, h("summary", {}, "Only the token, or an agent that is already installed"),
+      h("div", { class: "stack" }, h("p", { class: "muted small" }, "In its .env, put the token in GATE_AGENT_TOKEN and the address above in GATE_AGENT_CONNECT. Then run the agent's setup again from the newest image (docker run --pull always) with only -force, then docker compose pull and docker compose up -d. An older agent ignores GATE_AGENT_CONNECT. For a new token alone, docker compose up -d is enough."), tok,
+        h("div", { class: "row" }, copyButton(() => t.token, "Copy token")))),
+    h("div", { class: "callout warning" }, h("p", {}, "The token lets a server join as this server. Treat it like a password: anyone who has it and can reach this core's link port could pretend to be it.")));
+}
+
+// switchDrawer says what to change on a server that was just switched to the other
+// direction. Its .env exists, and setup keeps that, so the install command does not do it.
+function switchDrawer(t) {
+  const lines = t.dialIn ? `GATE_AGENT_CONNECT=${t.connect}` : `GATE_AGENT_ALLOW=${t.allow}\nGATE_AGENT_PORT=${t.port}`;
+  const cmd = `sudo docker run --pull always --rm -it \\
+  -v /var/run/docker.sock:/var/run/docker.sock \\
+  -v /opt/mg-server-gate-agent:/out \\
+  ${t.image} setup -force
+cd /opt/mg-server-gate-agent && sudo docker compose pull && sudo docker compose up -d`;
+  const block = (text, label) => [h("pre", { class: "out cmd", tabindex: "0", "aria-label": label }, text), h("div", { class: "row" }, copyButton(() => text))];
+  drawer(`Now change the agent on ${t.name}`,
+    h("p", { class: "muted" }, "Until then the server shows as offline here. Its token stays the same."),
+    h("ol", { class: "stack steps" },
+      h("li", {}, h("strong", {}, "In /opt/mg-server-gate-agent/.env on that server, "),
+        t.dialIn ? "add this core's public IP and link port. Change the port if you published it under another number:"
+          : "remove the GATE_AGENT_CONNECT line, and set this core's public IP and the port it connects to:"),
+      block(lines, "Lines for .env"),
+      h("li", {}, h("strong", {}, "Then run there: "), t.dialIn ? "it writes the docker-compose.yml that fits, and fetches the newest image, because an older agent does not know this option."
+        : "it writes the docker-compose.yml that publishes this port again, and fetches the newest image."),
+      block(cmd, "Commands"),
+      h("li", {}, t.dialIn ? "Open the link port on this core, in its cloud firewall or security group." : `Open port ${t.port} in that server's cloud firewall or security group, for this core's IP only.`)));
+}
+
 function installDrawer(t, title) {
+  if (t.dialIn) { dialInDrawer(t, title); return; }
   const allowIn = h("input", { type: "text", value: t.allow, spellcheck: "false" });
   const cmd = h("pre", { class: "out cmd", tabindex: "0", "aria-label": "Install command" });
   const tok = h("pre", { class: "out cmd", tabindex: "0", "aria-label": "Token" }, t.token);
@@ -292,23 +341,35 @@ function installDrawer(t, title) {
 function editServer(s, done) {
   const isNew = !s;
   const name = h("input", { type: "text", required: true, maxlength: "64", value: s?.name || "", placeholder: "web-2" });
-  const addr = h("input", { type: "text", required: true, value: s?.address || "", placeholder: "203.0.113.20 or web-2.example.com", spellcheck: "false" });
+  const addr = h("input", { type: "text", required: true, value: s?.dialIn ? "" : s?.address || "", placeholder: "203.0.113.20 or web-2.example.com", spellcheck: "false" });
   const port = h("input", { type: "number", min: "1", max: "65535", required: true, value: String(s?.port || 7443) });
+  const dialIn = h("input", { type: "checkbox", checked: s?.dialIn ? true : null });
   const err = h("div", { class: "error-text", role: "alert" });
   const save = h("button", { class: "primary", type: "submit" }, isNew ? "Create token" : "Save changes");
+  const reach = h("div", { class: "stack" },
+    h("div", { class: "form-row" }, field("Server address", addr, "IP or domain this core connects to"), field("Agent port", port)),
+    h("p", { class: "muted small" }, "Any free port except 80 and 443. The agent opens it only for this core."));
+  const switched = h("p", { class: "muted small" });
+  const showReach = () => {
+    reach.hidden = addr.disabled = port.disabled = dialIn.checked;
+    switched.hidden = isNew || dialIn.checked === !!s.dialIn;
+    switched.textContent = "The agent must be changed too, or the server stays offline. The steps come after you save.";
+  };
+  dialIn.addEventListener("change", showReach);
+  showReach();
   const form = h("form", { class: "form" },
     h("p", { class: "muted" }, isNew
       ? "Tell the core where it will find the new server. Next you get a token and a command to run on that server."
       : "Changing the address or port only changes where this core connects. The agent keeps its token."),
     field("Name", name, "shown in this panel"),
-    h("div", { class: "form-row" }, field("Server address", addr, "IP or domain this core connects to"), field("Agent port", port)),
-    h("p", { class: "muted small" }, "Any free port except 80 and 443. The agent opens it only for this core."),
-    err, h("div", { class: "form-actions" }, h("button", { type: "button", onclick: () => dr.close() }, "Cancel"), save));
+    check("This server cannot be reached from the core: let it connect", dialIn, "For a server behind NAT or a firewall. Its agent connects to this core, which needs GATE_LINK_LISTEN in its .env and that port published."),
+    reach, switched, err, h("div", { class: "form-actions" }, h("button", { type: "button", onclick: () => dr.close() }, "Cancel"), save));
   const dr = drawer(isNew ? "Add server" : `Edit ${s.name}`, form);
   name.focus();
   form.addEventListener("submit", async e => {
     e.preventDefault(); err.textContent = "";
-    const payload = { name: name.value.trim(), address: addr.value.trim(), port: Number(port.value) };
+    const payload = dialIn.checked ? { name: name.value.trim(), dialIn: true }
+      : { name: name.value.trim(), address: addr.value.trim(), port: Number(port.value) };
     await busy(save, async () => {
       try {
         if (isNew) {
@@ -319,6 +380,7 @@ function editServer(s, done) {
           await api.put(`/api/servers/${encodeURIComponent(s.id)}`, payload);
           toast(`${payload.name} saved`);
           dr.close();
+          if (dialIn.checked !== !!s.dialIn) await showToken(s, s.paired ? "switch" : "get");
         }
         done();
       } catch (ex) { err.textContent = ex.message; }

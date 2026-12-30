@@ -57,6 +57,7 @@ type serverView struct {
 	Created time.Time    `json:"created,omitzero"`
 	Paired  time.Time    `json:"paired,omitzero"`
 	Status  fleet.Status `json:"status"`
+	DialIn  bool         `json:"dialIn,omitempty"` // its agent connects to the core; Address is where from
 }
 
 func (s *Server) localStatus() fleet.Status {
@@ -93,6 +94,10 @@ func (s *Server) getServers(w http.ResponseWriter, r *http.Request, _ store.User
 	for _, a := range s.st.Snapshot().Servers {
 		out = append(out, serverView{ID: a.ID, Name: a.Name, Address: a.Address, Port: a.Port,
 			Created: a.Created, Paired: a.Paired, Status: s.fleet.Status(a.ID)})
+		if a.DialIn {
+			v := &out[len(out)-1]
+			v.DialIn, v.Address, v.Port = true, s.fleet.LinkFrom(a.ID), 0
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"servers": out, "version": s.Version})
 }
@@ -101,12 +106,17 @@ type serverInput struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	Port    int    `json:"port"`
+	DialIn  bool   `json:"dialIn"` // the agent connects to this core: no address or port
 }
 
 func (in *serverInput) check() (name, addr string, err error) {
 	name = strings.TrimSpace(in.Name)
 	if name == "" || len(name) > 64 || strings.ContainsAny(name, "\r\n\t<>") {
 		return "", "", errors.New("give the server a name of 1-64 characters")
+	}
+	if in.DialIn {
+		in.Port = fleet.LinkPort
+		return name, "", nil // the caller fills in fleet.LinkAddress
 	}
 	if in.Port == 80 || in.Port == 443 {
 		return "", "", errors.New("ports 80 and 443 belong to the agent server's nginx: pick another port, for example 7443")
@@ -143,6 +153,9 @@ func coreAllow(r *http.Request, proc string) string {
 }
 
 func (s *Server) tokenView(r *http.Request, a store.Agent) map[string]any {
+	if a.DialIn {
+		return s.dialInTokenView(r, a)
+	}
 	tok := s.fleet.Token(a)
 	allow := coreAllow(r, s.cfg.HostProc)
 	cmd := fmt.Sprintf(`sudo mkdir -p /opt/mg-server-gate-agent
@@ -154,7 +167,7 @@ sudo docker run --rm -it \
   -port %d \
   -allow '%s'
 cd /opt/mg-server-gate-agent && sudo docker compose up -d`, AgentImage, tok, a.Port, allow)
-	return map[string]any{"id": a.ID, "name": a.Name, "token": tok, "command": cmd, "allow": allow, "port": a.Port}
+	return map[string]any{"id": a.ID, "name": a.Name, "token": tok, "command": cmd, "allow": allow, "port": a.Port, "image": AgentImage}
 }
 
 func (s *Server) postServer(w http.ResponseWriter, r *http.Request, _ store.User) {
@@ -171,6 +184,13 @@ func (s *Server) postServer(w http.ResponseWriter, r *http.Request, _ store.User
 	a := store.Agent{ID: strings.ToLower(auth.RandomToken(6)), Name: name, Address: addr, Port: in.Port,
 		Secret: fleet.NewSecret(), Created: time.Now()}
 	a.ID = strings.NewReplacer("-", "x", "_", "y").Replace(a.ID)
+	if in.DialIn {
+		if s.linkPort() == "" {
+			writeErr(w, http.StatusBadRequest, errNoLinkPort)
+			return
+		}
+		a.DialIn, a.Address = true, fleet.LinkAddress(a.ID)
+	}
 	if err := s.st.Update(func(st *store.State) error {
 		for _, o := range st.Servers {
 			if o.Address == a.Address && o.Port == a.Port {
@@ -186,7 +206,7 @@ func (s *Server) postServer(w http.ResponseWriter, r *http.Request, _ store.User
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	log.Printf("fleet: added server %s (%s:%d)", a.Name, a.Address, a.Port)
+	log.Printf("fleet: added server %s (%s)", a.Name, fleet.Where(a))
 	s.fleet.Kick()
 	writeJSON(w, http.StatusCreated, s.tokenView(r, a))
 }
@@ -203,6 +223,14 @@ func (s *Server) putServer(w http.ResponseWriter, r *http.Request, _ store.User)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if in.DialIn {
+		snap := s.st.Snapshot()
+		if old := snap.Server(id); s.linkPort() == "" && (old == nil || !old.DialIn) {
+			writeErr(w, http.StatusBadRequest, errNoLinkPort)
+			return
+		}
+		addr = fleet.LinkAddress(id)
+	}
 	if err := s.st.Update(func(st *store.State) error {
 		a := st.Server(id)
 		if a == nil {
@@ -214,6 +242,7 @@ func (s *Server) putServer(w http.ResponseWriter, r *http.Request, _ store.User)
 			}
 		}
 		a.Name, a.Address, a.Port = name, addr, in.Port
+		a.DialIn = in.DialIn
 		return nil
 	}); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

@@ -403,6 +403,66 @@ Within about 15 seconds the server shows as **Online** in the core. If it doesn'
 
 **Remove a server:** click **Remove** in the core, then on that server run `cd /opt/mg-server-gate-agent && sudo docker compose down`.
 
+### Agents behind NAT
+
+Normally the core connects to the agent. If the core can't reach a server (it's behind NAT, on a home line, or behind a firewall that only lets connections out), its agent can connect to the core instead. This is off until you turn it on, on both sides:
+
+```
+server behind NAT ──agent opens the connection──► core :7444
+                  ◄──then the same mutual TLS as before, over that connection──
+```
+
+**1. On the core server,** open a link port. Set `GATE_LINK_LISTEN` in `.env`, and publish the port in a file of its own, which `setup -force` leaves alone. The commands below write that file new: if you already have a `docker-compose.override.yml`, add these lines to it by hand instead.
+
+```bash
+cd /opt/mg-server-gate
+sudo sed -i '/^GATE_LINK_LISTEN=/d' .env
+echo 'GATE_LINK_LISTEN=:7444' | sudo tee -a .env
+sudo tee docker-compose.override.yml <<'EOF'
+services:
+  gate:
+    environment:
+      GATE_LINK_LISTEN: ${GATE_LINK_LISTEN:-}
+    ports:
+      - '7444:7444'
+EOF
+sudo docker compose up -d
+```
+
+Open that port in the core's cloud firewall too. If you know which addresses your agents come from, allow only those.
+
+**2. In the core's panel,** open **Servers → Add server** and tick **This server cannot be reached from the core: let it connect**. The install command then has `-connect '<core-ip>:7444'` in place of `-port` and `-allow`. Run it on the new server. Its agent opens no control port. Use the core's IP, or a domain that points straight at it: Cloudflare's proxy doesn't pass this port on.
+
+**To change an agent that is already installed,** first change the box under **Edit** in the panel, then the agent's `.env`. The panel shows these steps when you save. The install command alone doesn't do it, because `setup` never changes an existing `.env`.
+
+- To let it connect: tick the box, and add `GATE_AGENT_CONNECT=<core-ip>:7444` to `.env`.
+- To go back: untick the box, remove that line, and set `GATE_AGENT_ALLOW=<core-ip>` and `GATE_AGENT_PORT=<port>`.
+
+Then let `setup` write the `docker-compose.yml` that fits (without or with the control port), and restart. These commands also fetch the newest image, because an agent older than this option ignores `GATE_AGENT_CONNECT` and says nothing about it. If `GATE_IMAGE` in `.env` names an older version, change that first.
+
+```bash
+sudo docker run --pull always --rm -it \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /opt/mg-server-gate-agent:/out \
+  ghcr.io/magdyelsayyad/mg-server-gate-agent setup -force
+cd /opt/mg-server-gate-agent && sudo docker compose pull && sudo docker compose up -d
+```
+
+How it works:
+
+- The agent keeps three connections waiting, and the core takes one when it needs it. If that one breaks, the core takes the next, so a cut connection doesn't show the server as offline. Both sides notice a dead connection within about 45 seconds. While the core is down, the agent tries again after about a second, then less and less often, down to every 30 seconds.
+- The core and the agent check each other's certificates exactly as in the usual direction. Before that, the agent proves that it holds the token without sending it, so strangers can't get on the list of waiting agents. Connections that haven't done so yet are limited to 128 in all and 16 per address, for 5 seconds each. When those places are full, the oldest one is closed to make room, so silent connections from the agent's own network don't keep it out.
+- Removing the server, or **New token**, cuts its connections at once.
+- **The link port is one more port of the core that others can reach,** and `GATE_AGENT_ALLOW` plays no part here: someone who steals a token could connect as that server from anywhere. If a token leaks, make a new one.
+- **When the core moves to another machine,** a restored backup brings these servers and their tokens, but not `GATE_LINK_LISTEN` or the published port: do step 1 on the new core too. The agents keep calling the old address until you change `GATE_AGENT_CONNECT` on each of them and run `sudo docker compose up -d` there. If you may move one day, use a domain that points straight at the core: the agent looks it up again on every try, so changing its DNS record and stopping the old core is enough.
+
+If the server stays offline, `sudo docker logs mg-server-gate-agent` on it says why. A line with `agent: control port` there means that it still waits for the core to connect: its version is too old, or `docker-compose.yml` was not written again. A private network such as WireGuard or Tailscale, with `-bind`, also works and needs no open port on the core.
+
+| Variable | Where | Meaning |
+|---|---|---|
+| `GATE_LINK_LISTEN` | core | Where agents may connect, for example `:7444`. Empty: off. |
+| `GATE_AGENT_CONNECT` | agent (`setup -connect`) | The core's `host:port`. The agent then connects there, opens no control port and doesn't need `GATE_AGENT_ALLOW`. |
+
 ### Agent drives the wrong nginx
 
 Signs: the agent's **Nginx** page in the core names an app's nginx (for example `myapp-nginx`) instead of `mg-agent-nginx`. It says "nginx is not loading the gate's vhosts", **Gate vhosts loaded** is **No**, and domains don't answer even though every app container is up. This happens when the agent was installed without `-bundled` while an app's nginx held port 80.
@@ -555,6 +615,7 @@ Allowlist lockout: set `GATE_ALLOWED_IPS=<your ip>` in `.env` and run `docker co
 | `GATE_ACME_DIRECTORY` | Let's Encrypt production | Set to the staging URL to test. |
 | `GATE_SAMPLE_INTERVAL` | `15s` | Host sampling rate (containers: twice this). |
 | `GATE_BIND` / `GATE_PORT` | `127.0.0.1` / `7070` | Where the gate's own port is published. `setup -port <n>` sets `0.0.0.0` / `<n>`, which opens it at `http://<server-ip>:<n>`. |
+| `GATE_LINK_LISTEN` | empty (off) | Lets agents on servers the core can't reach connect to it, for example `:7444`. The port must be published too: see "Agents behind NAT". |
 | `GATE_HTTP_PORT` / `GATE_HTTPS_PORT` | `80` / `443` | Host ports of the bundled nginx. Keep 80 and 443; see "Changing the nginx ports" below. |
 | `GATE_CLOUDFLARE` | `off` | `on` forces the **Settings → Cloudflare** switch: read the visitor's real IP when a domain is proxied through Cloudflare. The gate trusts Cloudflare's edge ranges behind its nginx, refreshed from cloudflare.com once a day. Older compose files don't pass it on: add `GATE_CLOUDFLARE: ${GATE_CLOUDFLARE:-}` under `environment`, or run `setup -force`. |
 | `GATE_TRUSTED_PROXIES` | (none) | Extra proxies in front of nginx, such as a load balancer, whose `X-Forwarded-For` is believed. The gate always trusts its own nginx container, whose addresses it reads from Docker. |
