@@ -60,6 +60,7 @@ func (s *Server) postBackup(w http.ResponseWriter, r *http.Request, u store.User
 	var in struct {
 		Password   string `json:"password"`
 		Passphrase string `json:"passphrase"`
+		Code       string `json:"code"` // with two-factor sign-in on
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -77,6 +78,9 @@ func (s *Server) postBackup(w http.ResponseWriter, r *http.Request, u store.User
 	if !auth.CheckPassword(u.PassHash, in.Password) {
 		log.Printf("backup: wrong password from %s (%s)", u.Name, ip)
 		writeErr(w, http.StatusForbidden, "the password is wrong")
+		return
+	}
+	if !s.passCode(w, u.Name, in.Code, http.StatusForbidden, nil) {
 		return
 	}
 	s.limiter.Reset(ip)

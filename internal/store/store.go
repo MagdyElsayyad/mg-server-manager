@@ -17,6 +17,8 @@ type User struct {
 	Name     string    `json:"name"`
 	PassHash string    `json:"passHash"`
 	Created  time.Time `json:"created"`
+
+	TOTP *TOTP `json:"totp,omitempty"` // two-factor sign-in, nil while it is off
 }
 
 type CertStatus struct {

@@ -37,6 +37,8 @@ type Server struct {
 	cfSwitch atomic.Bool                    // the switch in Settings
 	hooks    *auth.Limiter                  // failed webhook signatures, by IP
 	Version  string
+
+	tfa twoFactor // two-factor sign-in: codes being checked and the set-up in progress
 }
 
 type Deps struct {

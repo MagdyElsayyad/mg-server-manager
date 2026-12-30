@@ -14,13 +14,17 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		if u := snap.User(ss.User); u != nil {
 			out["authenticated"] = true
 			out["user"] = u.Name
+			out["twoFactor"] = u.TOTP != nil
+			if u.TOTP != nil {
+				out["recoveryLeft"] = len(u.TOTP.Recovery)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Username, Password string }
+	var in struct{ Username, Password, Code string }
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -41,9 +45,14 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "username or password is wrong")
 		return
 	}
+	// The limiter still counts this attempt: the right password alone must not buy
+	// more tries at the code.
+	if !s.passCode(w, u.Name, in.Code, http.StatusUnauthorized, func() { s.setSession(w, r, u.Name) }) {
+		log.Printf("auth: %q gave the right password but no valid two-factor code, from %s", u.Name, ip)
+		return
+	}
 	s.limiter.Reset(ip)
 	log.Printf("auth: %q signed in from %s", u.Name, ip)
-	s.setSession(w, r, u.Name)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

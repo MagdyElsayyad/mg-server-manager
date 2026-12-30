@@ -43,6 +43,10 @@ func (s *Server) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/security", s.authed(s.getSecurity))
 	m.HandleFunc("PUT /api/security/allowlist", s.authed(s.putAllowlist))
 	m.HandleFunc("PUT /api/security/cloudflare", s.authed(s.putCloudflare))
+	m.HandleFunc("POST /api/2fa/setup", s.authed(s.postTwoFactorSetup))
+	m.HandleFunc("POST /api/2fa/enable", s.authed(s.postTwoFactorEnable))
+	m.HandleFunc("POST /api/2fa/recovery-codes", s.authed(s.postTwoFactorCodes))
+	m.HandleFunc("POST /api/2fa/disable", s.authed(s.postTwoFactorDisable))
 	m.HandleFunc("POST /api/backup", s.authed(s.postBackup))
 	m.HandleFunc("POST /api/restore", s.authed(s.postRestore))
 }
