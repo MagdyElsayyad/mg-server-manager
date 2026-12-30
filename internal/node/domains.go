@@ -36,6 +36,7 @@ type domainInput struct {
 	RateLimit  int      `json:"rateLimit"`
 	AllowIPs   []string `json:"allowIPs"`
 	Extra      string   `json:"extra"`
+	DNS        *bool    `json:"dns"` // left out by a core from before this setting: keep what is there
 	Enabled    *bool    `json:"enabled"`
 }
 
@@ -49,8 +50,8 @@ func (in *domainInput) normalise(d *store.Domain) error {
 		if n == "" {
 			continue
 		}
-		if !hostRe.MatchString(n) || len(n) > 253 {
-			return fmt.Errorf("%q is not a valid domain name (wildcards are not supported)", n)
+		if !hostRe.MatchString(strings.TrimPrefix(n, "*.")) || len(n) > 253 {
+			return fmt.Errorf("%q is not a valid domain name (a wildcard looks like *.example.com)", n)
 		}
 		if !slices.Contains(names, n) {
 			names = append(names, n)
@@ -61,6 +62,12 @@ func (in *domainInput) normalise(d *store.Domain) error {
 	}
 	if len(names) > 20 {
 		return errors.New("at most 20 names per domain")
+	}
+	if in.DNS != nil {
+		d.DNS = *in.DNS
+	}
+	if err := checkWildcards(names, d.DNS); err != nil {
+		return err
 	}
 	if in.TargetPort < 1 || in.TargetPort > 65535 {
 		return errors.New("port must be between 1 and 65535")
@@ -267,6 +274,9 @@ func (s *Node) postDomain(w http.ResponseWriter, r *http.Request) {
 		if err := checkUnique(st, &d); err != nil {
 			return err
 		}
+		if err := checkDNS(st, &d); err != nil {
+			return err
+		}
 		st.Domains = append(st.Domains, d)
 		return nil
 	}); err != nil {
@@ -295,6 +305,7 @@ func (s *Node) putDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var old, next store.Domain
+	var issue bool
 	if err := s.st.Update(func(st *store.State) error {
 		d := st.Domain(id)
 		if d == nil {
@@ -310,6 +321,10 @@ func (s *Node) putDomain(w http.ResponseWriter, r *http.Request) {
 		}
 		if !slices.Equal(old.Names, next.Names) {
 			next.Cert = store.CertStatus{State: "none"} // the old certificate does not cover the new names
+		}
+		var err error
+		if issue, err = planCert(st, &old, &next, s.ng.HasCert(next.Primary())); err != nil {
+			return err
 		}
 		next.Updated = time.Now()
 		*d = next
@@ -341,7 +356,7 @@ func (s *Node) putDomain(w http.ResponseWriter, r *http.Request) {
 	if old.Primary() != next.Primary() {
 		s.certs.RemoveFiles(old.Primary())
 	}
-	if next.Enabled && next.HTTPS && (next.Cert.State == "none" || !s.ng.HasCert(next.Primary())) {
+	if issue {
 		s.issueLater(id)
 	}
 	httpx.WriteJSON(w, http.StatusOK, next)
@@ -413,9 +428,13 @@ func (s *Node) postProbe(w http.ResponseWriter, r *http.Request) {
 		Error string `json:"error,omitempty"`
 	}
 	out := []result{}
+	probe := func(n string) error { return s.certs.Probe(r.Context(), n) }
+	if d.DNS {
+		probe = dnsProbe(r.Context(), snap.DNS)
+	}
 	for _, n := range d.Names {
 		res := result{Name: n, OK: true}
-		if err := s.certs.Probe(r.Context(), n); err != nil {
+		if err := probe(n); err != nil {
 			res.OK, res.Error = false, err.Error()
 		}
 		out = append(out, res)

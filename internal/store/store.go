@@ -43,6 +43,7 @@ type Domain struct {
 	RateLimit  int        `json:"rateLimit"` // requests per second per visitor, 0 for no limit
 	AllowIPs   []string   `json:"allowIPs"`
 	Extra      string     `json:"extra"` // raw directives inside location /
+	DNS        bool       `json:"dns,omitempty"`
 	Enabled    bool       `json:"enabled"`
 	Cert       CertStatus `json:"cert"`
 	Created    time.Time  `json:"created"`
@@ -86,6 +87,9 @@ type State struct {
 	AllowedIPs  []string      `json:"allowedIPs"`
 	ACMEKey     string        `json:"acmeKey,omitempty"`
 	ACMEAccount string        `json:"acmeAccount,omitempty"` // directory URL the key is registered with
+
+	// Access to the DNS host, for certificates proven through DNS (Domain.DNS).
+	DNS *DNSSettings `json:"dns,omitempty"`
 
 	// Core only: the gate's domain is proxied through Cloudflare (set in Settings).
 	TrustCloudflare bool `json:"trustCloudflare,omitempty"`

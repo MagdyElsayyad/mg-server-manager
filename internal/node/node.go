@@ -105,6 +105,9 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /domains/{id}/cert", s.postCert)
 	m.HandleFunc("POST /domains/{id}/probe", s.postProbe)
 	m.HandleFunc("POST /domains/conflicts", s.postConflicts)
+	m.HandleFunc("GET /dns", s.getDNS)
+	m.HandleFunc("PUT /dns", s.putDNS)
+	m.HandleFunc("DELETE /dns", s.deleteDNS)
 
 	// backup and restore of this server's own settings (see server.postBackup)
 	m.HandleFunc("GET /backup", s.getBackup)

@@ -278,7 +278,7 @@ func (m *Manager) CheckTarget(ctx context.Context, d store.Domain) error {
 }
 
 func (m *Manager) CertPaths(primary string) (fullchain, key string) {
-	dir := filepath.Join(m.cfg.CertDir, primary)
+	dir := filepath.Join(m.cfg.CertDir, safeName(primary))
 	return filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem")
 }
 
@@ -289,7 +289,7 @@ func (m *Manager) HasCert(primary string) bool {
 	return e1 == nil && e2 == nil
 }
 
-func fileName(primary string) string { return "gate-" + primary + ".conf" }
+func fileName(primary string) string { return "gate-" + safeName(primary) + ".conf" }
 
 // Apply writes vhosts for every enabled domain, tests, and reloads nginx. On a failed
 // test the previous files are restored and nginx keeps running the old config.
@@ -599,7 +599,7 @@ func (m *Manager) Conflicts(ctx context.Context, names []string) ([]string, erro
 		rest, _, _ = strings.Cut(rest, ";")
 		for _, n := range strings.Fields(rest) {
 			n = strings.ToLower(n)
-			if want[n] && !seen[n+file] {
+			if serves(n, want) && !seen[n+file] {
 				seen[n+file] = true
 				out = append(out, fmt.Sprintf("%s (in %s)", n, file))
 			}
@@ -650,7 +650,7 @@ func upstreamBlock(d store.Domain, target, resolver, version string) (block, nam
 	if err != nil || !hasUpstreamKeepaliveTimeout(version) {
 		return "", ""
 	}
-	name = "gate_" + d.Primary()
+	name = "gate_" + safeName(d.Primary())
 	var b strings.Builder
 	fmt.Fprintf(&b, "upstream %s {\n", name)
 	if _, err := netip.ParseAddr(host); err == nil {
@@ -749,7 +749,7 @@ func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver
 	block, upName := upstreamBlock(d, upstream, resolver, version)
 	b.WriteString(block)
 	if d.RateLimit > 0 {
-		fmt.Fprintf(&b, "limit_req_zone $gate_client zone=gate_rate_%s:10m rate=%dr/s;\n\n", d.Primary(), d.RateLimit)
+		fmt.Fprintf(&b, "limit_req_zone $gate_client zone=gate_rate_%s:10m rate=%dr/s;\n\n", safeName(d.Primary()), d.RateLimit)
 	}
 
 	b.WriteString("server {\n    listen 80;\n    listen [::]:80;\n")
@@ -774,7 +774,8 @@ func (m *Manager) render(d store.Domain, upstream string, hasCert bool, resolver
 		return b.String()
 	}
 
-	fc, key := filepath.Join(m.cfg.NginxCertDir, d.Primary(), "fullchain.pem"), filepath.Join(m.cfg.NginxCertDir, d.Primary(), "privkey.pem")
+	dir := filepath.Join(m.cfg.NginxCertDir, safeName(d.Primary()))
+	fc, key := filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem")
 	fc, key = filepath.ToSlash(fc), filepath.ToSlash(key)
 	b.WriteString("\nserver {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n")
 	// Without the directive HTTP/2 is left off: the older "listen 443 ssl http2" would
@@ -826,7 +827,7 @@ func writeProxy(b *strings.Builder, d store.Domain, upstream, upName string) {
 		b.WriteString("        deny all;\n")
 	}
 	if d.RateLimit > 0 {
-		fmt.Fprintf(b, "        limit_req zone=gate_rate_%s burst=%d nodelay;\n", d.Primary(), rateBurst(d.RateLimit))
+		fmt.Fprintf(b, "        limit_req zone=gate_rate_%s burst=%d nodelay;\n", safeName(d.Primary()), rateBurst(d.RateLimit))
 	}
 	// A variable in proxy_pass makes nginx resolve the name per request, so nginx
 	// still starts (and other sites stay up) while this target container is down.

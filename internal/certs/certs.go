@@ -1,6 +1,6 @@
 // Package certs issues and renews Let's Encrypt certificates with the HTTP-01
-// challenge. nginx forwards /.well-known/acme-challenge/ to the gate, which answers
-// from memory, so no shared webroot or certbot container is needed.
+// challenge, or with DNS-01 for the domains that ask for it (see dns.go). For HTTP-01,
+// nginx forwards /.well-known/acme-challenge/ to the gate, which answers from memory, so no shared webroot or certbot container is needed.
 package certs
 
 import (
@@ -135,7 +135,7 @@ func (m *Manager) issue(ctx context.Context, d store.Domain, skipProbe bool) err
 	if err := m.apply(ctx); err != nil {
 		return err
 	}
-	if !skipProbe {
+	if !skipProbe && !d.DNS {
 		for _, n := range d.Names {
 			if err := m.Probe(ctx, n); err != nil {
 				return err
@@ -152,6 +152,12 @@ func (m *Manager) issue(ctx context.Context, d store.Domain, skipProbe bool) err
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(d.Names...))
 	if err != nil {
 		return fmt.Errorf("acme order: %w", err)
+	}
+	if d.DNS {
+		// The loop below then finds every name proven already.
+		if err := m.proveDNS(ctx, client, order.AuthzURLs); err != nil {
+			return err
+		}
 	}
 	for _, zurl := range order.AuthzURLs {
 		z, err := client.GetAuthorization(ctx, zurl)
@@ -308,6 +314,9 @@ func (m *Manager) RenewLoop(ctx context.Context) {
 
 // RemoveFiles deletes a domain's certificate folder after the domain is deleted.
 func (m *Manager) RemoveFiles(primary string) {
+	if primary == "" {
+		return // its folder would be the one that holds every certificate
+	}
 	fc, _ := m.paths(primary)
 	_ = os.RemoveAll(filepath.Dir(fc))
 }
