@@ -90,6 +90,9 @@ type State struct {
 	// Core only: the gate's domain is proxied through Cloudflare (set in Settings).
 	TrustCloudflare bool `json:"trustCloudflare,omitempty"`
 
+	// Core only: the addresses it checks every minute (package uptime).
+	Uptime *UptimeSettings `json:"uptime,omitempty"`
+
 	// Core only: the servers it controls, and the client certificate it shows them.
 	Servers []Agent  `json:"servers,omitempty"`
 	CoreTLS *KeyPair `json:"coreTLS,omitempty"`

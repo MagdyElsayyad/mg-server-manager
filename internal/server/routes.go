@@ -38,6 +38,13 @@ func (s *Server) routes(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/apps/{id}/targets/{target}", s.authed(s.putAppTarget))
 	m.HandleFunc("DELETE /api/apps/{id}/targets/{target}", s.authed(s.deleteAppTarget))
 	m.HandleFunc("POST /hooks/{id}", s.postHook)
+	// uptime checks of domains and other addresses
+	m.HandleFunc("GET /api/uptime", s.authed(s.getUptime))
+	m.HandleFunc("GET /api/uptime/names", s.authed(s.getUptimeNames))
+	m.HandleFunc("POST /api/uptime/watch", s.authed(s.postUptimeWatch))
+	m.HandleFunc("POST /api/uptime/checks", s.authed(s.postUptimeCheck))
+	m.HandleFunc("PUT /api/uptime/checks/{id}", s.authed(s.putUptimeCheck))
+	m.HandleFunc("DELETE /api/uptime/checks/{id}", s.authed(s.deleteUptimeCheck))
 
 	// the gate itself
 	m.HandleFunc("GET /api/security", s.authed(s.getSecurity))

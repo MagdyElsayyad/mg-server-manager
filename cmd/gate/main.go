@@ -94,6 +94,7 @@ func run() error {
 	srv.SetCloudflare(cloudflare.Builtin())
 	go trackCloudflare(ctx, srv)
 	go fl.Run(ctx, 15*time.Second)
+	srv.StartUptime(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}

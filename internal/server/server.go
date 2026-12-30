@@ -29,6 +29,7 @@ type Server struct {
 	apps     *deploy.Manager
 	acme     http.HandlerFunc
 	static   fs.FS
+	uptime   uptimeChecks
 	sessions *auth.Sessions
 	limiter  *auth.Limiter
 	allow    atomic.Pointer[[]netip.Prefix]

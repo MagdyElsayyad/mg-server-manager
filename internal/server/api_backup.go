@@ -52,6 +52,8 @@ type backupCore struct {
 	Servers    []store.Agent       `json:"servers"`
 	CoreTLS    *store.KeyPair      `json:"coreTLS,omitempty"`
 	Apps       []store.App         `json:"apps"`
+
+	Uptime *store.UptimeSettings `json:"uptime,omitempty"`
 }
 
 // postBackup makes an encrypted backup. It asks for the admin's password again: a
@@ -102,6 +104,7 @@ func (s *Server) buildBackup(r *http.Request) backupFile {
 	out := backupFile{Kind: backupKind, Format: backupFormat, Created: time.Now().UTC(), Version: s.Version,
 		Core:    backupCore{Alerts: snap.Alerts, AllowedIPs: snap.AllowedIPs, Servers: snap.Servers, CoreTLS: snap.CoreTLS, Apps: snap.Apps},
 		Servers: map[string]node.NodeBackup{}, Missing: map[string]string{}}
+	out.Core.Uptime = snap.Uptime
 	if out.Core.AllowedIPs == nil {
 		out.Core.AllowedIPs = []string{}
 	}
@@ -306,6 +309,9 @@ func (s *Server) postRestore(w http.ResponseWriter, r *http.Request, u store.Use
 		st.Normalize() // a backup from before targets had their own folders
 		if c.CoreTLS != nil {
 			st.CoreTLS = c.CoreTLS
+		}
+		if c.Uptime != nil { // a backup from before uptime checks leaves them alone
+			st.Uptime = c.Uptime
 		}
 		return nil
 	}); err != nil {
