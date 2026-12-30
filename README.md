@@ -540,6 +540,14 @@ Forgot the password, or want to change it: edit `GATE_ADMIN_PASSWORD` in `.env` 
 
 Allowlist lockout: set `GATE_ALLOWED_IPS=<your ip>` in `.env` and run `docker compose up -d`.
 
+### Activity log
+
+**Activity** lists who did what in the panel, and when: every change to containers, domains, apps, servers and settings, on the core and on its agents, with the user, the IP and whether it worked. It also lists sign-ins, failed sign-ins, sign-outs, webhooks that reach an app, and when someone viewed a server's install token or opened an app's page, which shows its webhook secret (once for each sign-in and address, and again when the page was closed for 5 minutes). Filter it by server or text.
+
+The log is `activity.jsonl` in the core's `state/data/` folder (mode 600, one JSON object per line). At 2 MB it becomes `activity.jsonl.1`, replacing the one before, so the newest 2 to 4 MB are kept: about 10,000 actions or more. It holds names (of containers, volumes, domains, apps, folders), never what was sent with a request: no passwords, keys, `.env` contents or commands. A PM2 app is listed by its number and its PM2's folder (or process ID, when the folder is not known), and an update check looks the same as an update. A failed sign-in shows the name only when it is the admin's, because people type passwords into the wrong box. Repeated failed sign-ins and refused webhooks are folded into one line with a count, and get at most about 60 lines an hour together: what comes after that is only counted, in a line without a name or address. Under a nonstop attack the log then still reaches back about a week. "No answer" means the panel did not learn the outcome, for example because the page was closed first: the action may still have worked.
+
+It is a record for you, not proof: whoever is root on the server can edit the file. A settings backup does not include it. Not listed: what is done on the server without the panel; deploys the gate starts itself after checking a branch (they are in the app's own list); opening the Alerts page, which shows the alert webhook URL; and opening a server's Overview or the Apps list, whose data includes the apps' webhook secrets although the page does not show them.
+
 ## Settings (`.env`)
 
 | Variable | Default | Meaning |

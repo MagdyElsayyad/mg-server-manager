@@ -4,6 +4,7 @@ import * as pages from "./pages.js";
 import { servers } from "./servers.js";
 import { dashboard } from "./dashboard.js";
 import { apps } from "./apps.js";
+import { activity } from "./activity.js";
 import { storage } from "./storage.js";
 import { memory } from "./memory.js";
 
@@ -24,6 +25,7 @@ const GLOBAL_ROUTES = {
   servers: ["Servers", servers],
   apps: ["Apps", apps],
   "all-domains": ["All domains", pages.allDomains, "domains"], // #/domains is an old link to the core's own
+  activity: ["Activity", activity],
   settings: ["Settings", pages.settings],
 };
 

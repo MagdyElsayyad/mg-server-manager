@@ -50,6 +50,7 @@ const P = {
   stop: "M6 6h12v12H6z",
   restart: "M3 12a9 9 0 1 0 3-6.7M3 4v5h5",
   logs: "M4 5h16M4 10h16M4 15h10M4 20h7",
+  activity: "M3 12h4l3-8 4 16 3-8h4",
   info: "M12 22a10 10 0 100-20 10 10 0 000 20zM12 16v-4M12 8h.01",
   trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
   edit: "M4 20h4L19 9l-4-4L4 16v4z",

@@ -68,6 +68,9 @@ func activityServer(t *testing.T, ctx context.Context) (h http.Handler, s *Serve
 	n.HandleFunc("DELETE /domains/{id}", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "nginx is not running")
 	})
+	n.HandleFunc("GET /overview", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"host":{"hostname":"core-1"}}`)
+	})
 	n.HandleFunc("GET /metrics/memory", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"pm2":[{"pid":1200,"uid":1000,"home":"/home/demo/.pm2"},{"pid":3400,"uid":1001,"home":"/home/shop/.pm2"}]}`)
 	})
@@ -144,6 +147,18 @@ func TestActivityNames(t *testing.T) {
 		if e.Action != x.action || e.User != "admin" || e.Server != x.server || e.OK != x.ok || (e.Name == "") != (e.Server == "") {
 			t.Errorf("%s %s: %+v", x.method, x.path, e)
 		}
+	}
+}
+
+// The page's filter finds a server by the name the panel shows, also the core's own.
+func TestActivityFindsTheCoreByName(t *testing.T) {
+	h, _, _ := activityServer(t, context.Background())
+	c := login(t, h)
+	do(h, c, "POST", "/api/s/local/containers/0123456789ab/stop", "{}")
+	var got struct{ Entries []audit.Entry }
+	_ = json.Unmarshal(do(h, c, "GET", "/api/activity?q=core-1", "").Body.Bytes(), &got)
+	if len(got.Entries) != 1 || got.Entries[0].Name != "core-1" {
+		t.Fatalf("filter by the core's name: %+v", got.Entries)
 	}
 }
 

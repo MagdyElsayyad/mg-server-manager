@@ -277,7 +277,7 @@ func (s *Server) finish(e *audit.Entry, r *http.Request, do string, vars map[str
 			snap := s.st.Snapshot()
 			if a := snap.App(vars["app"]); a != nil && len(a.Targets) > 0 {
 				t := a.Targets[len(a.Targets)-1]
-				e.Server, e.Name = t.Server, shownServer(&snap, t.Server)
+				e.Server, e.Name = t.Server, s.shownServer(&snap, t.Server)
 				more = ": " + t.Dir
 			}
 		case "switch auto-deploy of app {it}":
@@ -438,13 +438,16 @@ func (s *Server) subject(ctx context.Context, vars map[string]string) (sub subje
 			}
 		}
 	}
-	sub.serverName = shownServer(&snap, sub.server)
+	sub.serverName = s.shownServer(&snap, sub.server)
 	return sub
 }
 
 // shownServer is a server's name in the log, "" for one the core does not know.
-func shownServer(snap *store.State, id string) string {
+func (s *Server) shownServer(snap *store.State, id string) string {
 	if id == fleet.LocalID {
+		if name := s.localStatus().Hostname; name != "" { // as the panel calls it
+			return name
+		}
 		return "This server (core)"
 	}
 	if a := snap.Server(id); a != nil {
