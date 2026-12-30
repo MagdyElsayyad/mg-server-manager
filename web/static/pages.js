@@ -778,7 +778,7 @@ export function alerts(root, app) {
     const lim = (v, unit = "%") => v > 0 ? `${v}${unit}` : "Off";
     formBox.replaceChildren(h("div", { class: "form" },
       h("div", { class: "card-head" }, h("h2", {}, "When to alert")),
-      h("p", {}, "The core watches this server and sends its alerts through the core's webhook and email. It also tells you when this server stops answering."),
+      h("p", {}, "The core watches this server and sends its alerts through the core's webhook, Telegram, ntfy or email. It also tells you when this server stops answering."),
       h("div", { class: "stack small" },
         h("div", {}, `CPU above ${lim(s.cpuPct)}, memory above ${lim(s.memPct)}, disk above ${lim(s.diskPct)}, for ${s.forMinutes} min`),
         h("div", {}, `Containers: ${s.containerDown ? "on" : "off"} · Certificates: ${s.certDays > 0 ? `within ${s.certDays} days` : "off"}`)),
@@ -798,10 +798,29 @@ export function alerts(root, app) {
       smtpPass: h("input", { type: "password", placeholder: s.smtpHasPass ? "Saved. Type to replace" : "", autocomplete: "new-password" }),
       smtpFrom: h("input", { type: "text", value: s.smtpFrom, placeholder: "alerts@example.com" }),
       smtpTo: h("input", { type: "text", value: s.smtpTo, placeholder: "you@example.com, team@example.com" }),
+      telegramToken: h("input", { type: "password", autocomplete: "new-password" }),
+      telegramChat: h("input", { type: "text", value: s.telegramChat || "", placeholder: "123456789, -100… or @channel", autocomplete: "off" }),
+      ntfyURL: h("input", { type: "url", value: s.ntfyURL || "", placeholder: "https://ntfy.sh/your-topic" }),
+      ntfyToken: h("input", { type: "password", autocomplete: "new-password" }),
+      ntfyForget: h("input", { type: "checkbox" }),
     };
+    // A saved token never comes back to the browser: its field only says there is one.
+    const forget = check("Forget the saved token", f.ntfyForget, "For a topic that needs no token, or a new server without one.");
+    const showTokens = r => {
+      f.telegramToken.value = f.ntfyToken.value = "";
+      f.telegramToken.placeholder = r.telegramHasToken ? "Saved. Type to replace" : "123456789:ABC…";
+      f.ntfyToken.placeholder = r.ntfyHasToken ? "Saved. Type to replace" : "tk_…";
+      f.ntfyForget.checked = false;
+      forget.hidden = !r.ntfyHasToken;
+    };
+    showTokens(s);
+    const err = h("div", { class: "error-text", role: "alert" });
+    // The form is long: Enter in a field at its top can leave the message out of view.
+    const problem = ex => { err.textContent = ex.message; err.scrollIntoView({ block: "nearest" }); };
     const save = h("button", { class: "primary", type: "submit" }, "Save alert settings");
     const test = h("button", { type: "button", onclick: e => busy(e.currentTarget, async () => {
-      try { await node.post("/alerts/test"); toast("Test alert sent"); } catch (ex) { fail(ex); }
+      err.textContent = "";
+      try { const r = await node.post("/alerts/test"); toast(`Test alert sent: ${r.channels.join(", ")}`); } catch (ex) { problem(ex); }
     }) }, "Send test alert");
     const form = h("form", { class: "form" },
       h("div", { class: "card-head" }, h("h2", {}, "When to alert")),
@@ -811,17 +830,27 @@ export function alerts(root, app) {
       h("div", { class: "grid grid-4" }, field("Certificate expires within (days)", f.certDays), field("Repeat at most every (minutes)", f.cooldownMin)),
       h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off."),
       h("fieldset", {}, h("legend", {}, "Webhook"), field("URL", f.webhookURL, "Slack, Discord, Mattermost or any JSON endpoint")),
+      h("fieldset", {}, h("legend", {}, "Telegram"),
+        h("ol", { class: "muted small" },
+          h("li", {}, "In Telegram, send /newbot to @BotFather. It gives you the bot token."),
+          h("li", {}, "Open a chat with your new bot and send it /start. For a group, add the bot and send /start there. For a channel, make the bot an admin."),
+          h("li", {}, "Open https://api.telegram.org/", h("wbr"), "bot<token>/getUpdates in your browser. The chat ID is the number after \"chat\":{\"id\": with its minus sign, if it has one. A public channel can use its @name.")),
+        h("div", { class: "grid grid-2" }, field("Bot token", f.telegramToken), field("Chat ID", f.telegramChat, "empty it to turn Telegram off and drop its token"))),
+      h("fieldset", {}, h("legend", {}, "ntfy"),
+        field("Topic URL", f.ntfyURL, "on ntfy.sh, anyone who knows the topic can read it: choose a name nobody can guess"),
+        field("Access token", f.ntfyToken, "only if the topic needs one"), forget),
       h("fieldset", {}, h("legend", {}, "Email"),
         h("div", { class: "form-row" }, field("SMTP host", f.smtpHost), field("Port", f.smtpPort)),
         h("div", { class: "grid grid-2" }, field("Username", f.smtpUser), field("Password", f.smtpPass)),
         h("div", { class: "grid grid-2" }, field("From", f.smtpFrom), field("Send to", f.smtpTo))),
-      h("div", { class: "form-actions" }, test, save));
+      err, h("div", { class: "form-actions" }, test, save));
     form.addEventListener("submit", async e => {
       e.preventDefault();
+      err.textContent = "";
       const body = {};
       for (const [k, el] of Object.entries(f)) body[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
       await busy(save, async () => {
-        try { await node.put("/alerts/settings", body); toast("Alert settings saved"); f.smtpPass.value = ""; } catch (ex) { fail(ex); }
+        try { const r = await node.put("/alerts/settings", body); toast("Alert settings saved"); f.smtpPass.value = ""; showTokens(r); } catch (ex) { problem(ex); }
       });
     });
     formBox.replaceChildren(form);

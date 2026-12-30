@@ -294,6 +294,22 @@ sudo docker exec <nginx container> nginx -t
 
 You don't add networks to your nginx's compose file. On start, the gate joins nginx to its own network so that Let's Encrypt challenges reach it, and it connects nginx to each target container's network when you add a domain. Those connections aren't in your compose file, so recreating nginx loses them. The gate checks nginx's container every 15 seconds and makes them again when it sees a new one. Any server blocks you already have stay as they are. Don't serve the same domain from both: when you add a domain, the gate warns you if one of your own configs already serves it. The Domains page lists the sites from your own configs too, view only.
 
+## Telegram and ntfy alerts
+
+Besides a webhook and email, the **Alerts** page can send to a Telegram chat and to an [ntfy](https://ntfy.sh) topic. Fill in the ones you want, save, then press **Send test alert**: it tries every channel you saved and names the ones that fail. The core sends the alerts of all servers and the results of deploys, so only the core needs to reach `api.telegram.org` or your ntfy server.
+
+**Telegram**
+
+1. In Telegram, send `/newbot` to **@BotFather**. It gives you the bot token.
+2. Open a chat with your new bot and send it `/start`: a bot can't write to you first. For a group, add the bot and send `/start` there. For a channel, make the bot an admin.
+3. Open `https://api.telegram.org/bot<token>/getUpdates` in your browser. The chat ID is the number after `"chat":{"id":`, with its minus sign if it has one. A public channel can use its `@name` instead.
+
+**ntfy**
+
+Enter the topic's address, such as `https://ntfy.sh/your-topic` or a topic on your own server. On the public ntfy.sh anyone who knows a topic can read it, so choose a name nobody can guess, or use a topic that needs an access token and enter that too. Problems are sent with high priority, "Resolved" with the default one.
+
+The tokens are kept on the core. The panel never shows them again, agents never get them, and the encrypted settings backup includes them. An ntfy token is sent only to the server you entered it for. To remove the Telegram token, empty the chat ID and save. To remove the ntfy token, empty the topic URL or tick **Forget the saved token**.
+
 ## High traffic
 
 - nginx reuses its connections to your app. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.

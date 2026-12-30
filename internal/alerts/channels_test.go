@@ -104,7 +104,7 @@ func TestNotifyNamesTheFailingChannel(t *testing.T) {
 	nt, ng := fakeService(t, 200, `{"id":"abc"}`)
 	a := store.AlertSettings{WebhookURL: hook.URL, TelegramToken: testToken, TelegramChat: "42", NtfyURL: nt.URL + "/t"}
 	err := NotifyAs(context.Background(), a, "h", Event{State: "firing", Message: "m"})
-	if err == nil || err.Error() != "Telegram: Bad Request: chat not found (HTTP 400)" {
+	if err == nil || err.Error() != "Telegram: Bad Request: chat not found (HTTP 400): check the chat ID, and that you sent the bot /start or added it to the chat" {
 		t.Fatalf("error: %v", err)
 	}
 	if hg.body == nil || ng.body == nil {
@@ -121,7 +121,9 @@ func TestChannelErrors(t *testing.T) {
 		answer         string
 		telegram, ntfy string // part of the error
 	}{
-		{401, `{"ok":false,"description":"Unauthorized","code":40101,"error":"unauthorized"}`, "bot token is not accepted (Unauthorized", "check the access token"},
+		{401, `{"ok":false,"description":"Unauthorized","code":40101,"error":"unauthorized"}`, "Unauthorized (HTTP 401): check the bot token", "check the access token"},
+		{404, `{"ok":false,"description":"Not Found","error":"page not found"}`, "Not Found (HTTP 404): check the bot token", "page not found (HTTP 404)"},
+		{403, `{"ok":false,"description":"Forbidden: bot was blocked by the user","error":"forbidden"}`, "by the user (HTTP 403): check the chat ID", "check the access token"},
 		{400, `{"ok":false,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-100777},"error":"x"}`, "chat ID is now -100777", "x (HTTP 400)"},
 		{502, "<html>bad gateway</html>", "HTTP 502", "HTTP 502"},
 		{200, "<html>welcome</html>", "HTTP 200", "does not answer like an ntfy server"},

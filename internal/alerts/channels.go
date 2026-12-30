@@ -196,10 +196,12 @@ func telegram(ctx context.Context, token, chat, text string) error {
 	}
 	why := said(r.Description, status, token)
 	switch {
-	case status == http.StatusUnauthorized:
-		why = "the bot token is not accepted (" + why + ")"
+	case status == http.StatusUnauthorized || status == http.StatusNotFound: // 404: no bot has a token like this
+		why += ": check the bot token"
 	case r.Parameters.MigrateTo != 0:
 		why += fmt.Sprintf(": the group's chat ID is now %d", r.Parameters.MigrateTo)
+	case status == http.StatusForbidden || strings.Contains(why, "chat not found"):
+		why += ": check the chat ID, and that you sent the bot /start or added it to the chat"
 	}
 	return errors.New(why)
 }
