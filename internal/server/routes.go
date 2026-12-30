@@ -45,4 +45,5 @@ func (s *Server) routes(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/security/cloudflare", s.authed(s.putCloudflare))
 	m.HandleFunc("POST /api/backup", s.authed(s.postBackup))
 	m.HandleFunc("POST /api/restore", s.authed(s.postRestore))
+	m.HandleFunc("GET /api/activity", s.authed(s.getActivity))
 }

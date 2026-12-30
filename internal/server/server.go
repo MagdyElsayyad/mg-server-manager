@@ -31,6 +31,7 @@ type Server struct {
 	static   fs.FS
 	sessions *auth.Sessions
 	limiter  *auth.Limiter
+	acts     *activity
 	allow    atomic.Pointer[[]netip.Prefix]
 	proxies  atomic.Pointer[[]netip.Prefix] // the nginx in front of the gate
 	cloud    atomic.Pointer[[]netip.Prefix] // Cloudflare's edge, used when cloudflareOn
@@ -59,6 +60,7 @@ func New(ctx context.Context, d Deps) *Server {
 	}
 	s.reloadAllowlist()
 	s.cfSwitch.Store(d.Store.Snapshot().TrustCloudflare)
+	s.acts = newActivity(ctx, d.Config.DataDir)
 	s.apps = deploy.NewManager(ctx, d.Store, nodeCaller{s}, s.notifyDeploy)
 	s.apps.Resume()
 	go s.apps.Run(ctx)
@@ -205,7 +207,7 @@ func (s *Server) Handler() http.Handler {
 		files.ServeHTTP(w, r)
 	}))
 	s.routes(mux)
-	return s.wrap(mux)
+	return s.wrap(s.record(mux))
 }
 
 func (s *Server) wrap(next http.Handler) http.Handler {
