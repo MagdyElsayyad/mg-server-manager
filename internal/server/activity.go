@@ -468,9 +468,9 @@ func (s *Server) recordSignIn(next http.Handler, w http.ResponseWriter, r *http.
 		io.Reader
 		io.Closer
 	}{io.TeeReader(r.Body, &body), r.Body}
-	rec := &recorder{ResponseWriter: w}
+	rec := &recorder{ResponseWriter: w, head: capped{max: 4 << 10}}
 	defer func() {
-		var in struct{ Username string }
+		var in struct{ Username, Code string }
 		_ = json.NewDecoder(bytes.NewReader(body.b)).Decode(&in)
 		clear(body.b)
 		e.Status = rec.code
@@ -488,10 +488,15 @@ func (s *Server) recordSignIn(next http.Handler, w http.ResponseWriter, r *http.
 		if body.cut && in.Username == "" {
 			e.Action += " with an oversized request" // the sign-in form never sends one
 		}
-		if e.OK = e.Status >= 200 && e.Status < 300; e.OK {
+		// The password was right, and the form now asks for the code.
+		var needCode bool
+		answerField(rec.head.b, "needCode", &needCode)
+		// A body too long to read here leaves both empty: the code may well have been in it.
+		asked := needCode && in.Username != "" && in.Code == "" && e.Status == http.StatusUnauthorized
+		if e.OK = asked || e.Status >= 200 && e.Status < 300; e.OK {
 			e.Action = "Began to sign in: another step is needed"
 		}
-		s.acts.log.AddRepeat(e)
+		s.acts.log.AddLimited(e)
 	}()
 	next.ServeHTTP(rec, r)
 }

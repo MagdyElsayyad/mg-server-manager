@@ -17,15 +17,22 @@ const (
 const restKey = ""
 
 type fold struct {
-	e     Entry
-	wait  time.Duration
-	until time.Time
+	e       Entry
+	limited bool // its lines count against hourLines
+	wait    time.Duration
+	until   time.Time
 }
 
 // AddRepeat is Add for what a stranger can cause. The first one is written at once.
 // The same action from the same address is then counted, and written as one more entry
 // when a minute has passed, and later less and less often.
-func (l *Log) AddRepeat(e Entry) {
+func (l *Log) AddRepeat(e Entry) { l.addRepeat(e, !e.OK) }
+
+// AddLimited is AddRepeat with the hourly limit whatever the outcome: for a step that
+// went well but did nothing yet, such as a sign-in waiting for its second step.
+func (l *Log) AddLimited(e Entry) { l.addRepeat(e, true) }
+
+func (l *Log) addRepeat(e Entry, limited bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.path == "" {
@@ -40,9 +47,9 @@ func (l *Log) AddRepeat(e Entry) {
 		f.e = e
 		return
 	}
-	if len(l.folds) < maxFolds && (e.OK || l.allowed(now)) {
+	if len(l.folds) < maxFolds && (!limited || l.allowed(now)) {
 		l.write(e)
-		l.folds[key] = &fold{e: e, wait: foldFirst, until: now.Add(foldFirst)}
+		l.folds[key] = &fold{e: e, limited: limited, wait: foldFirst, until: now.Add(foldFirst)}
 	} else {
 		l.rest(now, 1, e.Status)
 	}
@@ -89,7 +96,7 @@ func (l *Log) flush(now time.Time, all bool) {
 			delete(l.folds, k)
 			continue
 		}
-		if f.e.OK || l.allowed(now) {
+		if !f.limited || l.allowed(now) {
 			l.write(f.e)
 		} else {
 			l.rest(now, f.e.Again, f.e.Status)

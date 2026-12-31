@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -258,6 +259,61 @@ func TestActivityTwoStepSignIn(t *testing.T) {
 	do(h, nil, "POST", "/api/login", `{"username":"admin","password":"x","code":"123456"}`)
 	if e := newestEntry(t, s, 1); e.Action != "Signed in" || e.User != "admin" {
 		t.Fatalf("second step: %+v", e)
+	}
+}
+
+// Or it answers 401 and asks for the code: only a wrong code is a failed sign-in.
+func TestActivitySignInAsksForCode(t *testing.T) {
+	var s *Server
+	signIn := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Username, Password, Code string }
+		if err := readJSON(r, &in); err != nil {
+			t.Error(err)
+		}
+		switch {
+		case in.Password != "x":
+			writeErr(w, http.StatusUnauthorized, "wrong username or password")
+		case in.Code != "123456":
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "enter the code", "needCode": true})
+		default:
+			s.setSession(w, r, "admin")
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		}
+	})
+	for _, x := range []struct {
+		body, action string
+		ok           bool
+	}{
+		{`{"username":"admin","password":"x"}`, "Began to sign in: another step is needed", true},
+		{`{"username":"admin","password":"x","code":"000000"}`, "Failed to sign in", false},
+		{`{"username":"admin","password":"x","code":"123456"}`, "Signed in", true},
+		{`{"username":"admin","password":"wrong"}`, "Failed to sign in", false},
+	} {
+		_, s, _ = activityServer(t, context.Background()) // a new log: repeated failures share a line
+		do(s.record(signIn), nil, "POST", "/api/login", x.body)
+		if e := newestEntry(t, s, 0); e.Action != x.action || e.OK != x.ok || e.User != "admin" {
+			t.Fatalf("%s: %+v", x.body, e)
+		}
+	}
+
+	// The handler reads more of a body than the log does: a wrong code behind padding
+	// is still a failure.
+	_, s, _ = activityServer(t, context.Background())
+	do(s.record(signIn), nil, "POST", "/api/login", strings.Repeat(" ", 5000)+`{"username":"admin","password":"x","code":"000000"}`)
+	if e := newestEntry(t, s, 0); e.Action != "Failed to sign in with an oversized request" || e.OK {
+		t.Fatalf("padded: %+v", e)
+	}
+
+	// The password without the code, from many addresses, cannot flood the log.
+	_, s, _ = activityServer(t, context.Background())
+	h := s.record(signIn)
+	for i := range 100 {
+		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"username":"admin","password":"x"}`))
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:1234", i)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if n := len(entries(t, s)); n != 60 {
+		t.Fatalf("%d lines from 100 addresses", n)
 	}
 }
 
