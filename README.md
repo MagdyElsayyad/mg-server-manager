@@ -707,6 +707,27 @@ The core must be able to open the sites itself. If a site works in your browser 
 | Host port | `http://<docker-gateway>:<port>` | An app running on the server outside Docker. It must listen on `0.0.0.0`, not `127.0.0.1`. |
 | Address | `http://<ip-or-host>:<port>` | Anything else nginx can reach, such as another machine on a private network. |
 
+## Wildcard certificates
+
+A domain can use a wildcard name such as `*.example.com`, so every subdomain reaches one app without adding each one. Let's Encrypt gives a wildcard certificate only to someone who can change the domain's DNS, so the DNS of the domain must be at Cloudflare.
+
+1. In Cloudflare, open **My Profile → API Tokens** and create a custom token with the permissions **Zone → Zone → Read** and **Zone → DNS → Edit**. Under **Zone Resources**, include only the zones of the domains on this server.
+2. In the gate, open **Domains → Add domain**, enter the names, turn on **Prove ownership through DNS** and paste the token. The gate checks with Cloudflare that the token sees the zone before it saves it.
+3. In Cloudflare's DNS, add an `A` record named `*` that points at the server.
+
+For each certificate, the gate adds TXT records named `_acme-challenge`, waits until Cloudflare's name servers show them, asks Let's Encrypt to check, and removes them. If the gate is stopped in the middle, they stay until its next certificate in that zone, or until you delete them. Only its own records are touched. This needs outgoing HTTPS to `api.cloudflare.com`. If outgoing DNS (port 53) is blocked, it still works, but each certificate takes two minutes longer.
+
+Good to know:
+
+- `*.example.com` covers `app.example.com`, but not `example.com` (add it as a second name) and not `a.b.example.com` (add `*.b.example.com`).
+- To send one subdomain elsewhere, add it as a domain of its own. nginx prefers the exact name over the wildcard. Until that domain has its own certificate (HTTPS is off, or the certificate is still being requested or has failed), its `https://` address still reaches the wildcard's app, with the wildcard's certificate and no browser warning.
+- The switch also works for ordinary names. Use it when port 80 is not reachable from the internet, or for domains behind Cloudflare's proxy. The gate then skips its check over HTTP, and **Check DNS** tells whether the token can prove the names.
+- There is one token per server, shared by its domains. It is stored on the server that issues the certificates, in the gate's data folder, and is never shown again. It is part of the encrypted settings backup.
+- Without a token (after **Remove token**), these domains keep working until their certificates expire. They can still be edited, and switched off and on, but a change that needs a new certificate is refused. After you replace a token that stopped working, save each domain whose renewal failed to try it at once.
+- **Whoever has the token can change every DNS record of its zones**, and so send visitors and mail elsewhere. That is why it should be limited to the zones it is needed for. If a server is broken into, delete the token in Cloudflare.
+- Not supported: other DNS providers, and an `_acme-challenge` name that is delegated to another zone with a CNAME record.
+- A server controlled as an agent needs an agent version that has this feature. The form says so when it is too old.
+
 ## Domains behind Cloudflare
 
 Domains whose Cloudflare record is **DNS only** (grey cloud) need nothing extra. Domains that are **Proxied** (orange cloud) need these settings in the Cloudflare dashboard for each site:
@@ -768,7 +789,7 @@ Layout:
 - `internal/docker`: minimal Engine API client
 - `internal/metrics`: `/proc` reader and the history ring buffers
 - `internal/nginx`: vhost templates, apply/test/rollback
-- `internal/certs`: ACME (HTTP-01) issuance and renewal
+- `internal/certs`: ACME (HTTP-01, or DNS-01 through Cloudflare) issuance and renewal
 - `internal/alerts`: rules, webhook, email, Telegram and ntfy
 - `internal/server`: the core's HTTP API, sign-in, and `/api/s/<server>/…` routing
 - `web/static`: the UI (plain ES modules, no build step), embedded in the binary
@@ -777,7 +798,7 @@ Layout:
 
 - The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`).
 - One admin account, with a password and optional two-factor codes (no passkeys).
-- No wildcard certificates, because those need a DNS challenge.
+- Certificates proven through DNS, wildcards included, work only with DNS at Cloudflare, one token per server, and no `_acme-challenge` delegated with a CNAME.
 - Compose files are edited from the gate only for projects with a single file outside a git checkout, and projects are neither created nor taken down (see "Compose files").
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).
 - Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.

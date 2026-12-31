@@ -1,4 +1,5 @@
 import { h, icon } from "./dom.js";
+import { dnsProof } from "./wildcard.js";
 import { createChart } from "./chart.js";
 import { imageUpdates } from "./images.js";
 import {
@@ -169,7 +170,7 @@ export function containers(root) {
       h("td", { class: "num" }, c.cpu != null ? pct(c.cpu) : "–"),
       h("td", { class: "num" }, c.mem ? bytes(c.mem) : "–"),
       h("td", {}, h("div", { class: "chips" }, ports.length ? ports : h("span", { class: "muted" }, "–"))),
-      h("td", {}, c.domains?.length ? h("div", { class: "stack" }, c.domains.map(d => h("a", { href: `https://${d}`, target: "_blank", rel: "noopener noreferrer" }, d))) : h("span", { class: "muted" }, "–")),
+      h("td", {}, c.domains?.length ? h("div", { class: "stack" }, c.domains.map(d => d.startsWith("*") ? h("span", {}, d) : h("a", { href: `https://${d}`, target: "_blank", rel: "noopener noreferrer" }, d))) : h("span", { class: "muted" }, "–")),
       h("td", {}, h("div", { class: "actions" },
         running ? null : act("play", "Start", "", () => action(c, "start")),
         running && !c.self ? act("stop", "Stop", "", () => action(c, "stop")) : null,
@@ -321,7 +322,8 @@ function domainRow(d, on, reload, server) {
     try {
       const res = await on.post(`/domains/${d.id}/probe`);
       const bad = res.filter(r => !r.ok);
-      if (!bad.length) toast(`${res.map(r => r.name).join(", ")} reach ${server ? server.name : "this server"}`);
+      if (!bad.length && d.dns) toast(`The Cloudflare token can prove ${res.map(r => r.name).join(", ")}`);
+      else if (!bad.length) toast(`${res.map(r => r.name).join(", ")} reach ${server ? server.name : "this server"}`);
       else bad.forEach(r => toast(r.error, "error"));
     } catch (e) { fail(e); }
   }
@@ -336,7 +338,7 @@ function domainRow(d, on, reload, server) {
   }
 
   return h("tr", {},
-    h("td", {}, h("div", { class: "cell-main" }, d.enabled
+    h("td", {}, h("div", { class: "cell-main" }, d.enabled && !name.startsWith("*") // a wildcard is no address to open
       ? h("a", { href: `${d.https && d.cert?.state === "valid" ? "https" : "http"}://${name}`, target: "_blank", rel: "noopener noreferrer" }, name)
       : name),
       d.names.length > 1 ? h("div", { class: "cell-sub" }, d.names.slice(1).join(", ")) : null),
@@ -530,6 +532,7 @@ async function editDomain(d, done, on = nodeOf(current.id), where = "") {
   const force = h("input", { type: "checkbox", checked: d.forceHTTPS });
   const ws = h("input", { type: "checkbox", checked: d.websockets });
   const enabled = h("input", { type: "checkbox", checked: d.enabled });
+  const dns = dnsProof(on, !!d.dns, () => names.value.split(/[\s,]+/).filter(Boolean));
   const body = h("input", { type: "number", min: "0", max: "10240", value: String(d.maxBodyMB || 0) });
   const rate = h("input", { type: "number", min: "0", max: "10000", value: String(d.rateLimit || 0) });
   const allow = h("textarea", { rows: "2", placeholder: "203.0.113.7\n198.51.100.0/24", spellcheck: "false" }, (d.allowIPs || []).join("\n"));
@@ -590,7 +593,8 @@ async function editDomain(d, done, on = nodeOf(current.id), where = "") {
       check("The app itself serves HTTPS", tls, "Rare. Leave off for normal apps that speak plain HTTP inside the server.")),
     h("fieldset", {}, h("legend", {}, "HTTPS"),
       check("Get a free Let's Encrypt certificate", https, "Issued automatically once DNS points here, and renewed before it expires."),
-      check("Send HTTP visitors to HTTPS", force)),
+      check("Send HTTP visitors to HTTPS", force),
+      dns.el),
     h("fieldset", {}, h("legend", {}, "Options"),
       check("Allow WebSockets", ws, "Needed for live updates in many apps. Harmless when unused."),
       field("Upload size limit (MB)", body, "0 keeps nginx's default"),
@@ -614,10 +618,11 @@ async function editDomain(d, done, on = nodeOf(current.id), where = "") {
       maxBodyMB: Number(body.value) || 0,
       rateLimit: Number(rate.value) || 0,
       allowIPs: allow.value.split(/[\s,]+/).filter(Boolean),
-      extra: extra.value, enabled: enabled.checked,
+      extra: extra.value, enabled: enabled.checked, dns: dns.checked(),
     };
     await busy(save, async () => {
       try {
+        if (!await dns.saved()) return;
         if (isNew) await on.post("/domains", payload);
         else await on.put(`/domains/${d.id}`, payload);
         toast(payload.https && payload.enabled ? `${payload.names[0]} is live. Requesting its certificate…` : `${payload.names[0]} saved`);
