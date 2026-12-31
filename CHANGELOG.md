@@ -6,6 +6,7 @@ Generated from the git history; do not edit by hand.
 
 ### Added
 
+- Add database backups with restore tests (#40) ([2e007f3](https://github.com/MagdyElsayyad/mg-server-manager/commit/2e007f3))
 - Add wildcard certificates through Cloudflare DNS (#41) ([a6a3b1d](https://github.com/MagdyElsayyad/mg-server-manager/commit/a6a3b1d))
 - Add viewing, editing and redeploying compose files (#39) ([a92b12d](https://github.com/MagdyElsayyad/mg-server-manager/commit/a92b12d))
 - Add image update checks to the Containers page (#37) ([dfcc00d](https://github.com/MagdyElsayyad/mg-server-manager/commit/dfcc00d))
