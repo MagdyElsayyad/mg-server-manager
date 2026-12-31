@@ -409,7 +409,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
       <h2>Alerts</h2>
-      <p>By webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, expiring certificates.</p>
+      <p>By webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, container memory that keeps growing, expiring certificates.</p>
     </div>
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H12a4 4 0 0 1 4 4v-.5"/></svg></div>
@@ -842,8 +842,9 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li>Swap is 80% full or more. This is only a tip until programs wait for memory. A server without swap gets a tip once 80% of its memory is in use.</li>
     <li>Restarting a container or PM2 app would free a lot of swap, or a container is at 85% of its memory limit or more.</li>
     <li>Containers have no memory limit, or Linux has stopped programs for lack of memory since the server started.</li>
+    <li>A container's memory keeps growing: its lowest point of each hour rose steadily for more than a day, by at least 20% and 100 MB from one day to the same time the next. The tip says how fast, and when it reaches its limit if it has one. It needs about 32 hours after the container starts, leaves out file cache, and can't tell a leak from a cache that is still filling up. PM2 apps and services are not covered.</li>
   </ul>
-  <p>The table below lists containers, PM2 apps, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>; no history is kept.</p>
+  <p>The table below lists containers, PM2 apps, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>. The only history kept is each container's lowest memory of every hour, for a week, for the tip above.</p>
   <ul>
     <li><b>Lower than on Containers.</b> This page counts what each program holds for itself. <span class="ui">Containers</span> also counts files a container has read recently, so its numbers are usually higher.</li>
     <li><b>Programs that fork workers</b>, such as PHP-FPM or Gunicorn, can show more than they really use, because memory the workers still share is counted once for each of them.</li>
@@ -898,7 +899,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>
   <p>What is firing now, and recent events (fired and resolved). The last 500 are kept, also after a restart; on the core they come from all servers. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
   <div class="cards">
-    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days (it renews when a third of its lifetime is left, 30 days of 90 or 15 of 45, so keep this lower to hear only of failed renewals); a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
+    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a container whose memory keeps growing (off by default, the same check as the tip on the Memory page); a certificate expiring within some days (it renews when a third of its lifetime is left, 30 days of 90 or 15 of 45, so keep this lower to hear only of failed renewals); a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
     <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint), a Telegram chat, an ntfy topic, and email over SMTP to one or more addresses. <span class="ui">Send test alert</span> tries every one you saved and names those that fail. Failed and automatic app deploys go the same way.</p></div>
   </div>
 </section>

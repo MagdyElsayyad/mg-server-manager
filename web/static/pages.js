@@ -790,7 +790,7 @@ export function alerts(root, app) {
       h("p", {}, "The core watches this server and sends its alerts through the core's webhook, Telegram, ntfy or email. It also tells you when this server stops answering."),
       h("div", { class: "stack small" },
         h("div", {}, `CPU above ${lim(s.cpuPct)}, memory above ${lim(s.memPct)}, disk above ${lim(s.diskPct)}, for ${s.forMinutes} min`),
-        h("div", {}, `Container memory that keeps growing: ${s.memGrowth ? "on" : "off. If it is on in the core, update this agent, then restart the core."}`),
+        h("div", {}, `Container memory that keeps growing: ${s.memGrowth ? "on" : "off. If it is on in the core, update this agent."}`),
         h("div", {}, `Containers: ${s.containerDown ? "on" : "off"} · Certificates: ${s.certDays > 0 ? `within ${s.certDays} days` : "off"}`)),
       h("div", { class: "form-actions" }, h("a", { class: "btn", href: "#/local/alerts" }, "Change on the core"))));
   }

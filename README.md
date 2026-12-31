@@ -8,7 +8,7 @@ One small container to run Docker servers from the browser: the one it runs on, 
 - **Control containers:** start, stop, restart, remove, live logs and details, plus Docker disk clean-up.
 - **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself. **All domains** lists and edits the domains of every server in one place.
 - **Control nginx:** status, config test, reload, full `nginx -T` view and logs.
-- **Alerts** by webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, and certificates about to expire.
+- **Alerts** by webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, container memory that keeps growing, and certificates about to expire.
 - **Deploy apps from git:** pick a repository and the servers it runs on. The gate checks it out there and runs your deploy command (`docker compose up -d --build` by default), by hand, or on every push to the branch through a webhook or polling. See "Deploy apps from git".
 
 ## Footprint
@@ -625,7 +625,7 @@ An app that slowly takes more and more memory looks fine on any single day. The 
 - File cache is left out, because Linux gives it back when memory is needed. The numbers can be lower than those of `docker stats`.
 - It covers containers, not PM2 apps or services.
 
-To be told by webhook or email, turn on **Alerts → A container's memory keeps growing**. It is off by default and applies to every server; agents need this version or newer. If you update an agent after turning it on, restart the core once so that the agent gets the setting.
+To be told through the alert channels (webhook, Telegram, ntfy or email), turn on **Alerts → A container's memory keeps growing**. It is off by default and applies to every server; agents need this version or newer, and get the setting from the core when they are updated.
 
 The alert ends when the container stops or restarts, or about a day after its memory stops growing. Until then the **Memory** page shows it too.
 

@@ -41,7 +41,7 @@ type remote struct {
 type relay struct {
 	mu      sync.Mutex
 	servers map[string]*remote
-	pushed  map[string]string // server id -> thresholds last pushed to it
+	pushed  map[string]string // server id -> agent version and thresholds last pushed to it
 	notify  func(ctx context.Context, a store.AlertSettings, host string, e alerts.Event) error
 	now     func() time.Time
 	out     *alerts.Sender
@@ -117,21 +117,24 @@ func (r *relay) repush(id string) {
 	r.mu.Unlock()
 }
 
-// pushAlerts gives an agent the core's thresholds when it does not have them yet.
-func (m *Manager) pushAlerts(ctx context.Context, a store.Agent) {
-	want, _ := json.Marshal(alerts.Thresholds(m.st.Snapshot().Alerts))
+// pushAlerts gives an agent the core's thresholds when it does not have them yet. An
+// agent that was updated since gets them again: the older version dropped the settings it
+// did not know, so the new one starts without them.
+func (m *Manager) pushAlerts(ctx context.Context, a store.Agent, version string) {
+	body, _ := json.Marshal(alerts.Thresholds(m.st.Snapshot().Alerts))
+	want := version + "\n" + string(body)
 	m.relay.mu.Lock()
 	have := m.relay.pushed[a.ID]
 	m.relay.mu.Unlock()
-	if have == string(want) {
+	if have == want {
 		return
 	}
-	if _, err := m.do(ctx, a, "PUT", "/node/alerts/settings", want); err != nil {
+	if _, err := m.do(ctx, a, "PUT", "/node/alerts/settings", body); err != nil {
 		log.Printf("fleet: alert settings for %s: %v", a.Name, err)
 		return
 	}
 	m.relay.mu.Lock()
-	m.relay.pushed[a.ID] = string(want)
+	m.relay.pushed[a.ID] = want
 	m.relay.mu.Unlock()
 }
 
