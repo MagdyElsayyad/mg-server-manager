@@ -5,6 +5,7 @@ import {
   empty, field, check, meter, poll,
 } from "./lib.js";
 import { peaksCard, containerPeaks, clearContainerPeaks } from "./peaks.js";
+import { twoFactorCard, codeField } from "./twofactor.js";
 import { serverApps } from "./apps.js";
 import { logView } from "./logfilter.js";
 
@@ -790,6 +791,7 @@ export function alerts(root, app) {
       h("p", {}, "The core watches this server and sends its alerts through the core's webhook, Telegram, ntfy or email. It also tells you when this server stops answering."),
       h("div", { class: "stack small" },
         h("div", {}, `CPU above ${lim(s.cpuPct)}, memory above ${lim(s.memPct)}, disk above ${lim(s.diskPct)}, for ${s.forMinutes} min`),
+        h("div", {}, `Container memory that keeps growing: ${s.memGrowth ? "on" : "off. If it is on in the core, update this agent."}`),
         h("div", {}, `Containers: ${s.containerDown ? "on" : "off"} · Certificates: ${s.certDays > 0 ? `within ${s.certDays} days` : "off"}`)),
       h("div", { class: "form-actions" }, h("a", { class: "btn", href: "#/local/alerts" }, "Change on the core"))));
   }
@@ -800,6 +802,7 @@ export function alerts(root, app) {
       cpuPct: num(s.cpuPct, 0, 100), memPct: num(s.memPct, 0, 100), diskPct: num(s.diskPct, 0, 100),
       forMinutes: num(s.forMinutes, 1, 60), certDays: num(s.certDays, 0, 60), cooldownMin: num(s.cooldownMin, 0, 1440),
       containerDown: h("input", { type: "checkbox", checked: s.containerDown }),
+      memGrowth: h("input", { type: "checkbox", checked: s.memGrowth }),
       webhookURL: h("input", { type: "url", value: s.webhookURL, placeholder: "https://hooks.slack.com/… or a Discord webhook" }),
       smtpHost: h("input", { type: "text", value: s.smtpHost, placeholder: "smtp.example.com" }),
       smtpPort: num(s.smtpPort || 587, 1, 65535),
@@ -835,8 +838,9 @@ export function alerts(root, app) {
       h("div", { class: "card-head" }, h("h2", {}, "When to alert")),
       h("p", { class: "muted small" }, "These apply to every server. The core sends the alerts for all of them, and tells you when one stops answering."),
       h("div", { class: "grid grid-4" }, field("CPU above (%)", f.cpuPct), field("Memory above (%)", f.memPct), field("Disk above (%)", f.diskPct), field("For (minutes)", f.forMinutes)),
-      check("A container crashes, restart-loops or turns unhealthy", f.containerDown, "Containers you stop from the gate don't count."),
+      check("A container crashes, restart-loops or turns unhealthy, or a PM2 app keeps crashing", f.containerDown, "Restarting 5 times in 10 minutes counts as a loop. Containers you stop from the gate don't count."),
       h("div", { class: "grid grid-4" }, field("Certificate expires within (days)", f.certDays), field("Repeat at most every (minutes)", f.cooldownMin)),
+      check("A container's memory keeps growing", f.memGrowth, "It rose steadily for more than a day, by at least 20% and 100 MB a day."),
       h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off. Certificates renew when a third of their lifetime is left (30 days of 90, 15 of 45), so a certificate threshold below that alerts only when renewal fails."),
       h("fieldset", {}, h("legend", {}, "Webhook"), field("URL", f.webhookURL, "Slack, Discord, Mattermost or any JSON endpoint")),
       h("fieldset", {}, h("legend", {}, "Telegram"),
@@ -877,6 +881,7 @@ const MIN_PASSPHRASE = 12;
 function backupForm() {
   // Download: the admin's password again, and a passphrase the file is encrypted with.
   const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const code = codeField();
   const pass = h("input", { type: "password", autocomplete: "new-password", minlength: String(MIN_PASSPHRASE), required: true });
   const pass2 = h("input", { type: "password", autocomplete: "new-password", required: true });
   const dlErr = h("div", { class: "error-text", role: "alert" });
@@ -884,6 +889,7 @@ function backupForm() {
   const dlNote = h("div", { class: "small", role: "status" });
   const dlForm = h("form", { class: "form" },
     field("Your password", pw, "The admin password, asked again because the file holds every secret"),
+    code.el,
     field("Passphrase for the file", pass, `At least ${MIN_PASSPHRASE} characters. Without it the backup cannot be restored: keep it apart from the file.`),
     field("Passphrase again", pass2),
     dlErr, h("div", { class: "row" }, dlBtn), dlNote);
@@ -894,13 +900,14 @@ function backupForm() {
     if (pass.value !== pass2.value) { dlErr.textContent = "The two passphrases differ."; pass2.focus(); return; }
     busy(dlBtn, async () => {
       try {
-        const r = await api.post("/api/backup", { password: pw.value, passphrase: pass.value });
+        const r = await api.post("/api/backup", { password: pw.value, passphrase: pass.value, code: code.value });
         const blob = new Blob([JSON.stringify(r.file, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = h("a", { href: url, download: r.name || "mg-server-gate-backup.json" });
         document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         pw.value = pass.value = pass2.value = "";
+        code.clear();
         if (r.missing?.length) {
           dlNote.replaceChildren(h("div", { class: "callout warning" },
             h("p", {}, "Saved, but the domains of these servers are not in it because they could not be reached:"),
@@ -908,7 +915,7 @@ function backupForm() {
         } else toast("Backup downloaded");
       } catch (ex) {
         dlErr.textContent = ex.message;
-        if (ex.status === 403) pw.focus();
+        if (!code.asked(ex) && ex.status === 403) pw.focus();
       }
     });
   });
@@ -975,6 +982,7 @@ export function settings(root, app) {
   root.append(h("div", { class: "page" }, pageHead("Settings", app.user),
     h("div", { class: "card" }, h("div", { class: "form" }, h("h2", {}, "Password"),
       h("p", { class: "muted" }, "The admin password comes from GATE_ADMIN_PASSWORD in the gate's .env file. To change it, edit .env on the server and run: docker compose up -d"))),
+    twoFactorCard(),
     h("div", { class: "card" }, ipBox),
     h("div", { class: "card" }, backupForm())));
 

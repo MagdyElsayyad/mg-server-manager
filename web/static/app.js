@@ -5,6 +5,7 @@ import { servers } from "./servers.js";
 import { dashboard } from "./dashboard.js";
 import { uptime } from "./uptime.js";
 import { apps } from "./apps.js";
+import { activity } from "./activity.js";
 import { storage } from "./storage.js";
 import { memory } from "./memory.js";
 
@@ -26,6 +27,7 @@ const GLOBAL_ROUTES = {
   servers: ["Servers", servers],
   apps: ["Apps", apps],
   "all-domains": ["All domains", pages.allDomains, "domains"], // #/domains is an old link to the core's own
+  activity: ["Activity", activity],
   settings: ["Settings", pages.settings],
 };
 
@@ -58,15 +60,23 @@ function loginScreen() {
   const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
   const err = h("div", { class: "error-text", role: "alert" });
   const btn = h("button", { class: "primary", type: "submit" }, "Sign in");
-  const f = h("form", { class: "form" }, h("h1", {}, "Sign in"), field("Username", user), field("Password", pw), err, btn);
+  // Shown once the gate asks for it: the password was right and two-factor is on.
+  const code = h("input", { autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", maxlength: "40" });
+  const codeBox = field("Two-factor code", code, "6 digits from your authenticator app, or a recovery code");
+  codeBox.hidden = true;
+  const f = h("form", { class: "form" }, h("h1", {}, "Sign in"), field("Username", user), field("Password", pw), codeBox, err, btn);
   f.addEventListener("submit", async e => {
     e.preventDefault(); err.textContent = ""; btn.disabled = true;
     try {
-      await api.post("/api/login", { username: user.value.trim(), password: pw.value });
+      await api.post("/api/login", { username: user.value.trim(), password: pw.value, code: code.value.trim() });
       start();
     } catch (ex) {
       btn.disabled = false;
       err.textContent = ex.message;
+      if (ex.body?.needCode) {
+        if (codeBox.hidden && ex.status === 401) err.textContent = ""; // nothing went wrong yet: the field says what to do
+        codeBox.hidden = false; code.focus(); code.select(); return;
+      }
       pw.select();
     }
   });

@@ -38,6 +38,8 @@ type Firing struct {
 }
 
 type Manager struct {
+	crash crashWatch // apps that crash and come back
+
 	st  *store.Store
 	col *metrics.Collector
 	mu  sync.Mutex
@@ -46,6 +48,7 @@ type Manager struct {
 	events  []Event
 	stops   map[string]stopMark // containers stopped from the gate: not an incident
 	relay   json.RawMessage     // package fleet's state
+	crashes json.RawMessage     // what the open crash alerts are about (see crash_saved.go)
 	dirty   bool                // something above is not saved yet
 
 	path       string
@@ -100,6 +103,9 @@ func (m *Manager) Evaluate() {
 			cond["host.mem"] = fmt.Sprintf("Memory averaged %.0f%% over the last %s (threshold %.0f%%)", v, window, a.MemPct)
 		}
 	}
+	if a.MemGrowth {
+		growthProblems(m.col.MemGrowth(), now, cond)
+	}
 	h := m.col.Latest()
 	if a.DiskPct > 0 && h.DiskTotal > 0 && h.DiskPct >= a.DiskPct {
 		cond["host.disk"] = fmt.Sprintf("Disk is %.0f%% full (threshold %.0f%%)", h.DiskPct, a.DiskPct)
@@ -119,6 +125,7 @@ func (m *Manager) Evaluate() {
 			m.mu.Unlock()
 		}
 	}
+	m.checkCrashes(a.ContainerDown, now, cond)
 	if a.CertDays > 0 {
 		for _, d := range snap.Domains {
 			if !d.Enabled || !d.HTTPS || d.Cert.NotAfter.IsZero() {
@@ -173,6 +180,7 @@ func Notify(ctx context.Context, a store.AlertSettings, e Event) error {
 // which find problems with it but leave telling anyone to the core.
 func Thresholds(a store.AlertSettings) store.AlertSettings {
 	return store.AlertSettings{CPUPct: a.CPUPct, MemPct: a.MemPct, DiskPct: a.DiskPct, ForMinutes: a.ForMinutes,
+		MemGrowth:     a.MemGrowth,
 		ContainerDown: a.ContainerDown, CertDays: a.CertDays, CooldownMin: a.CooldownMin}
 }
 

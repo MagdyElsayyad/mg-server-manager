@@ -35,6 +35,7 @@ type savedAlerts struct {
 	Tracker Tracker             `json:"tracker"`
 	Stops   map[string]stopMark `json:"stops,omitempty"`
 	Relay   json.RawMessage     `json:"relay,omitempty"`
+	Crashes json.RawMessage     `json:"crashes,omitempty"`
 	Events  []Event             `json:"events,omitempty"` // oldest first
 }
 
@@ -57,7 +58,7 @@ func (m *Manager) Start(ctx context.Context, path string) {
 	if err == nil {
 		var s savedAlerts
 		if err = json.Unmarshal(b, &s); err == nil {
-			m.tracker, m.events, m.relay = s.Tracker, s.Events, s.Relay
+			m.tracker, m.events, m.relay, m.crashes = s.Tracker, s.Events, s.Relay, s.Crashes
 			if s.Stops != nil {
 				m.stops = s.Stops
 			}
@@ -79,7 +80,7 @@ func (m *Manager) Save() {
 		m.mu.Unlock()
 		return
 	}
-	b, err := json.Marshal(savedAlerts{m.tracker, m.stops, m.relay, m.events})
+	b, err := json.Marshal(savedAlerts{m.tracker, m.stops, m.relay, m.crashes, m.events})
 	m.dirty = false
 	m.mu.Unlock()
 	if err == nil {
