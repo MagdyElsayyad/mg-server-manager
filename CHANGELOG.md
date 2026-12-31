@@ -2,6 +2,24 @@
 
 Generated from the git history; do not edit by hand.
 
+## 2026-12-31
+
+### Added
+
+- Add a text filter to the log window (#30) ([e19b1fb](https://github.com/MagdyElsayyad/mg-server-manager/commit/e19b1fb))
+- Add Telegram and ntfy alerts (#31) ([c5edbff](https://github.com/MagdyElsayyad/mg-server-manager/commit/c5edbff))
+- Add a skill and a sandboxed script to review pull requests ([5680a13](https://github.com/MagdyElsayyad/mg-server-manager/commit/5680a13))
+
+### Fixed
+
+- Fix alerts that were lost, repeated or wrongly resolved (#28) ([2432621](https://github.com/MagdyElsayyad/mg-server-manager/commit/2432621))
+- Fix a deploy test that failed at random ([fa22815](https://github.com/MagdyElsayyad/mg-server-manager/commit/fa22815))
+
+### Changed
+
+- Explain the certificate alert threshold against the new renewal window (#44) ([7483ae2](https://github.com/MagdyElsayyad/mg-server-manager/commit/7483ae2))
+- Renew certificates in the last third of their lifetime, with P-384 keys (#29) ([d075df5](https://github.com/MagdyElsayyad/mg-server-manager/commit/d075df5))
+
 ## 2026-12-30
 
 ### Added

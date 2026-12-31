@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"servergate/internal/alerts"
 	"servergate/internal/auth"
 	"servergate/internal/config"
 	"servergate/internal/deploy"
@@ -171,6 +172,10 @@ func (s *Server) checkBackup(in *backupFile, client netip.Addr) error {
 		return fmt.Errorf("this backup has format %d; this gate reads format %d or older: update the gate first", in.Format, backupFormat)
 	}
 	c := &in.Core
+	// The same rules as in the Alerts form, which a file did not go through.
+	if err := alerts.CheckChannels(c.Alerts); err != nil {
+		return fmt.Errorf("the alert settings in the backup: %w", err)
+	}
 	all := append([]netip.Prefix(nil), s.cfg.AllowedIPs...)
 	clean := []string{}
 	for _, v := range c.AllowedIPs {
