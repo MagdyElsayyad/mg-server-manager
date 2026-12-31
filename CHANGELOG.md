@@ -6,6 +6,7 @@ Generated from the git history; do not edit by hand.
 
 ### Added
 
+- Add wildcard certificates through Cloudflare DNS (#41) ([a6a3b1d](https://github.com/MagdyElsayyad/mg-server-manager/commit/a6a3b1d))
 - Add viewing, editing and redeploying compose files (#39) ([a92b12d](https://github.com/MagdyElsayyad/mg-server-manager/commit/a92b12d))
 - Add image update checks to the Containers page (#37) ([dfcc00d](https://github.com/MagdyElsayyad/mg-server-manager/commit/dfcc00d))
 - Add uptime checks: the core opens your sites every minute and says when one is down (#36) ([eae5753](https://github.com/MagdyElsayyad/mg-server-manager/commit/eae5753))
