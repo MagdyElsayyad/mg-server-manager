@@ -44,7 +44,7 @@ FROM docker:cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416f
 LABEL org.opencontainers.image.source=https://github.com/MagdyElsayyad/mg-server-manager
 ARG VERSION=dev
 LABEL org.opencontainers.image.version=$VERSION
-RUN apk add --no-cache git openssh-client bash curl ca-certificates
+RUN apk add --no-cache git openssh-client bash curl ca-certificates restic
 
 # The core is the last stage, so a plain `docker build` makes it.
 FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS core

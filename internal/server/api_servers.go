@@ -35,6 +35,14 @@ func (s *Server) nodeAPI(w http.ResponseWriter, r *http.Request, u store.User) {
 		writeErr(w, http.StatusConflict, "start deploys from the app on the Apps page")
 		return
 	}
+	if r.Method == http.MethodPost && r.PathValue("rest") == dbBackupPasswordPath {
+		if !s.recheckPassword(w, r, u) {
+			return
+		}
+		// The admin's password stays here: the server needs no body.
+		r2.Body, r2.ContentLength = http.NoBody, 0
+		r2.Header.Del("Content-Length")
+	}
 	if sid == fleet.LocalID {
 		s.node.ServeHTTP(w, r2)
 		return

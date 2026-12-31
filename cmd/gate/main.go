@@ -19,6 +19,7 @@ import (
 	"servergate/internal/auth"
 	"servergate/internal/certs"
 	"servergate/internal/cloudflare"
+	"servergate/internal/compose"
 	"servergate/internal/config"
 	"servergate/internal/docker"
 	"servergate/internal/fleet"
@@ -66,8 +67,10 @@ func run() error {
 	col := metrics.NewCollector(metrics.NewHostReader(cfg.HostProc, cfg.HostRoot), dc, cfg.SampleInterval,
 		filepath.Join(cfg.DataDir, "metrics.json.gz"))
 	al := alerts.New(st, col)
+	al.Start(ctx, filepath.Join(cfg.DataDir, "alerts.json"))
 	alerts.SetHostname(func() string { return col.Latest().Hostname })
 	col.OnSample = al.Evaluate
+	al.WatchCrashes(dc)
 	apply := func(ctx context.Context) error { return ng.Apply(ctx, st.Snapshot().Domains) }
 	cm := certs.New(cfg, st, apply, ng.CertPaths)
 
@@ -99,6 +102,7 @@ func run() error {
 	srv.SetCloudflare(cloudflare.Builtin())
 	go trackCloudflare(ctx, srv)
 	go fl.Run(ctx, 15*time.Second)
+	srv.StartUptime(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
@@ -153,8 +157,12 @@ func subcommand(cmd string, args []string) int {
 		return 0
 	case "setup":
 		return setup(args)
+	case "reset-2fa":
+		return reset2FA()
 	case nginx.ConfHelperCommand:
 		return nginx.RunConfHelper()
+	case compose.HelperCommand:
+		return compose.RunHelper(args)
 	case selfupdate.HelperCommand:
 		return selfupdate.Run(args)
 	case pm2.HelperCommand:
@@ -175,8 +183,15 @@ func healthPort(listen string) string {
 }
 
 // syncAdmin makes the admin account match GATE_ADMIN_USER and GATE_ADMIN_PASSWORD
-// from .env. To change the password, edit .env and restart the gate.
+// from .env. To change the password, edit .env and restart the gate. Two-factor sign-in
+// survives that: losing it silently would weaken the gate. Another user name is a new
+// account, which starts without it.
 func syncAdmin(st *store.Store, name, pass string) error {
+	if done, err := st.HonourTOTPReset(); err != nil {
+		log.Printf("auth: two-factor reset: %v", err)
+	} else if done {
+		log.Printf("auth: two-factor sign-in turned off by the reset-2fa command")
+	}
 	snap := st.Snapshot()
 	if u := snap.User(name); u != nil && len(snap.Users) == 1 && auth.CheckPassword(u.PassHash, pass) {
 		return nil
@@ -186,11 +201,12 @@ func syncAdmin(st *store.Store, name, pass string) error {
 		return err
 	}
 	err = st.Update(func(s *store.State) error {
-		created := time.Now()
+		next := store.User{Name: name, Created: time.Now()}
 		if u := s.User(name); u != nil {
-			created = u.Created
+			next = *u
 		}
-		s.Users = []store.User{{Name: name, PassHash: hash, Created: created}}
+		next.PassHash = hash
+		s.Users = []store.User{next}
 		return nil
 	})
 	if err == nil {

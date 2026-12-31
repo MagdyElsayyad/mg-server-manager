@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"servergate/internal/alerts"
 	"servergate/internal/auth"
 	"servergate/internal/config"
 	"servergate/internal/deploy"
@@ -52,6 +53,8 @@ type backupCore struct {
 	Servers    []store.Agent       `json:"servers"`
 	CoreTLS    *store.KeyPair      `json:"coreTLS,omitempty"`
 	Apps       []store.App         `json:"apps"`
+
+	Uptime *store.UptimeSettings `json:"uptime,omitempty"`
 }
 
 // postBackup makes an encrypted backup. It asks for the admin's password again: a
@@ -60,6 +63,7 @@ func (s *Server) postBackup(w http.ResponseWriter, r *http.Request, u store.User
 	var in struct {
 		Password   string `json:"password"`
 		Passphrase string `json:"passphrase"`
+		Code       string `json:"code"` // with two-factor sign-in on
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -77,6 +81,9 @@ func (s *Server) postBackup(w http.ResponseWriter, r *http.Request, u store.User
 	if !auth.CheckPassword(u.PassHash, in.Password) {
 		log.Printf("backup: wrong password from %s (%s)", u.Name, ip)
 		writeErr(w, http.StatusForbidden, "the password is wrong")
+		return
+	}
+	if !s.passCode(w, u.Name, in.Code, http.StatusForbidden, nil) {
 		return
 	}
 	s.limiter.Reset(ip)
@@ -102,6 +109,7 @@ func (s *Server) buildBackup(r *http.Request) backupFile {
 	out := backupFile{Kind: backupKind, Format: backupFormat, Created: time.Now().UTC(), Version: s.Version,
 		Core:    backupCore{Alerts: snap.Alerts, AllowedIPs: snap.AllowedIPs, Servers: snap.Servers, CoreTLS: snap.CoreTLS, Apps: snap.Apps},
 		Servers: map[string]node.NodeBackup{}, Missing: map[string]string{}}
+	out.Core.Uptime = snap.Uptime
 	if out.Core.AllowedIPs == nil {
 		out.Core.AllowedIPs = []string{}
 	}
@@ -171,6 +179,10 @@ func (s *Server) checkBackup(in *backupFile, client netip.Addr) error {
 		return fmt.Errorf("this backup has format %d; this gate reads format %d or older: update the gate first", in.Format, backupFormat)
 	}
 	c := &in.Core
+	// The same rules as in the Alerts form, which a file did not go through.
+	if err := alerts.CheckChannels(c.Alerts); err != nil {
+		return fmt.Errorf("the alert settings in the backup: %w", err)
+	}
 	all := append([]netip.Prefix(nil), s.cfg.AllowedIPs...)
 	clean := []string{}
 	for _, v := range c.AllowedIPs {
@@ -219,6 +231,14 @@ func (s *Server) checkBackup(in *backupFile, client netip.Addr) error {
 		kept := a.Targets[:0]
 		for _, t := range a.Targets {
 			if t.Server == fleet.LocalID || seen[t.Server] {
+				// The same rule as the form: a wait that cannot work is refused.
+				timeout := t.TimeoutMin
+				if timeout < 1 || timeout > deploy.MaxTimeout {
+					timeout = deploy.DefaultTimeout
+				}
+				if err := deploy.CheckUpLimit(t.CheckUp, timeout); err != nil {
+					return fmt.Errorf("app %s, folder %s: %w", a.Name, t.Dir, err)
+				}
 				if t.Last != nil && !deploy.Finished(t.Last.State) {
 					t.Last.State, t.Last.Message, t.Last.Finished = deploy.StateFailed, "Interrupted: the gate was restored from a backup", time.Now()
 				}
@@ -306,6 +326,9 @@ func (s *Server) postRestore(w http.ResponseWriter, r *http.Request, u store.Use
 		st.Normalize() // a backup from before targets had their own folders
 		if c.CoreTLS != nil {
 			st.CoreTLS = c.CoreTLS
+		}
+		if c.Uptime != nil { // a backup from before uptime checks leaves them alone
+			st.Uptime = c.Uptime
 		}
 		return nil
 	}); err != nil {

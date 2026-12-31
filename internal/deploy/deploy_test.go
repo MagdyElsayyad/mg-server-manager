@@ -572,6 +572,7 @@ type fakeServers struct {
 	started []Spec
 	runs    map[string]*Run
 	n       int
+	checks  bool // knows the check that the app came up, as servers of this version
 }
 
 func (f *fakeServers) Name(s string) string { return s }
@@ -585,6 +586,9 @@ func (f *fakeServers) Call(ctx context.Context, server, method, path string, bod
 		f.started = append(f.started, s)
 		f.n++
 		r := &Run{ID: "run" + strconv.Itoa(f.n) + "xx", App: s.App, Commit: s.Commit, State: StateRunning, Started: time.Now()}
+		if f.checks {
+			r.CheckUp = s.CheckUp
+		}
 		f.runs[r.ID] = r
 		*out.(*Run) = *r
 	case method == http.MethodGet && strings.HasPrefix(path, "/deploys/"):
@@ -702,6 +706,12 @@ func TestManagerWebhookDeploy(t *testing.T) {
 	if snap.App("app1abcd").Target("web2").Last != nil {
 		t.Fatal("the server without auto-deploy was deployed")
 	}
+	// The outcome is saved before anyone is told: the job ends after both.
+	waitFor(t, "the deploys to finish", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.jobs) == 0
+	})
 	nmu.Lock()
 	defer nmu.Unlock()
 	if len(notes) != 2 || !strings.Contains(notes[0], "Deployed site (1111111)") || !strings.Contains(notes[1], "failed: exit 1") {

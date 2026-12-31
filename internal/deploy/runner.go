@@ -31,6 +31,7 @@ const (
 	labelDeadline = "mg-server-gate.deadline" // unix seconds
 	labelTimeout  = "mg-server-gate.timeout"  // minutes
 	labelPause    = "mg-server-gate.pausepeaks"
+	labelCheckUp  = "mg-server-gate.checkup" // seconds; absent: no check, or a server too old for it
 )
 
 // peakSettle is how long peaks stay paused after a deploy: the containers it started
@@ -126,6 +127,9 @@ func (r *Runner) Start(ctx context.Context, s Spec) (*Run, error) {
 	}
 	if s.PausePeaks {
 		labels[labelPause] = "1"
+	}
+	if s.CheckUp > 0 {
+		labels[labelCheckUp] = strconv.Itoa(s.CheckUp)
 	}
 	cid, err := r.dc.Create(ctx, "mg-deploy-"+s.App+"-"+id, body)
 	if err != nil {
@@ -257,6 +261,7 @@ func (r *Runner) Get(ctx context.Context, id string) (*Run, error) {
 	l := c.Config.Labels
 	run := &Run{ID: id, App: l[labelApp], Target: l[labelTarget], Commit: l[labelCommit], Branch: l[labelBranch], Trigger: l[labelTrigger],
 		User: l[labelUser], ExitCode: c.State.ExitCode}
+	run.CheckUp, _ = strconv.Atoi(l[labelCheckUp])
 	run.Started = parseTime(c.State.StartedAt)
 	if run.Started.IsZero() {
 		run.Started = parseTime(c.Created)

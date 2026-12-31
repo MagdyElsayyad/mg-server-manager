@@ -119,6 +119,7 @@ type ctrHist struct {
 	Long     Series `json:"long"`
 	Agg      agg    `json:"agg"`
 	LastSeen int64  `json:"lastSeen"`
+	Low      memLow `json:"low,omitzero"`
 }
 
 type CtrSample struct {
@@ -156,6 +157,7 @@ type Collector struct {
 	listErr    error
 	peaks      Peaks
 	ctrPeaks   map[string]*ctrPeaks // by container name
+	growth     growState
 	// OnSample runs after each host sample, outside the lock (alerts hook in here).
 	OnSample func()
 	// PeaksPaused, when set, is asked before a new peak is recorded; true drops it.
@@ -358,6 +360,9 @@ func (c *Collector) recordCtr(ct docker.Container, st *docker.Stats) (s CtrSampl
 		c.ctrs[name] = h
 	}
 	h.LastSeen = s.T
+	if !ct.ShortLived() && h.Low.add(ct.ID, cur.cpu, s.T, ownMem(st)) {
+		delete(c.growth.by, name)
+	}
 	if had {
 		p := Point{T: s.T, V: []float64{s.CPU, float64(s.Mem), s.NetRx, s.NetTx}}
 		h.Recent.Add(p)
@@ -565,6 +570,7 @@ func (c *Collector) load() {
 		h.Long.Cap = 24 * 3600 / bucket
 		h.Recent.Pts = trim(h.Recent.Pts, h.Recent.Cap)
 		h.Long.Pts = trim(h.Long.Pts, h.Long.Cap)
+		h.Low.V = lastHours(h.Low.V)
 		c.ctrs[n] = h
 	}
 }

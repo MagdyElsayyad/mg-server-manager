@@ -17,6 +17,8 @@ type User struct {
 	Name     string    `json:"name"`
 	PassHash string    `json:"passHash"`
 	Created  time.Time `json:"created"`
+
+	TOTP *TOTP `json:"totp,omitempty"` // two-factor sign-in, nil while it is off
 }
 
 type CertStatus struct {
@@ -43,6 +45,7 @@ type Domain struct {
 	RateLimit  int        `json:"rateLimit"` // requests per second per visitor, 0 for no limit
 	AllowIPs   []string   `json:"allowIPs"`
 	Extra      string     `json:"extra"` // raw directives inside location /
+	DNS        bool       `json:"dns,omitempty"`
 	Enabled    bool       `json:"enabled"`
 	Cert       CertStatus `json:"cert"`
 	Created    time.Time  `json:"created"`
@@ -59,6 +62,7 @@ func (d Domain) Primary() string {
 type AlertSettings struct {
 	CPUPct        float64 `json:"cpuPct"`
 	MemPct        float64 `json:"memPct"`
+	MemGrowth     bool    `json:"memGrowth,omitempty"`
 	DiskPct       float64 `json:"diskPct"`
 	ForMinutes    int     `json:"forMinutes"`
 	ContainerDown bool    `json:"containerDown"`
@@ -71,6 +75,10 @@ type AlertSettings struct {
 	SMTPPass      string  `json:"smtpPass"`
 	SMTPFrom      string  `json:"smtpFrom"`
 	SMTPTo        string  `json:"smtpTo"`
+	TelegramToken string  `json:"telegramToken,omitempty"`
+	TelegramChat  string  `json:"telegramChat,omitempty"` // a chat's number, or a public @name
+	NtfyURL       string  `json:"ntfyURL,omitempty"`      // https://server/topic
+	NtfyToken     string  `json:"ntfyToken,omitempty"`    // only for a topic that needs one
 }
 
 func DefaultAlerts() AlertSettings {
@@ -87,8 +95,14 @@ type State struct {
 	ACMEKey     string        `json:"acmeKey,omitempty"`
 	ACMEAccount string        `json:"acmeAccount,omitempty"` // directory URL the key is registered with
 
+	// Access to the DNS host, for certificates proven through DNS (Domain.DNS).
+	DNS *DNSSettings `json:"dns,omitempty"`
+
 	// Core only: the gate's domain is proxied through Cloudflare (set in Settings).
 	TrustCloudflare bool `json:"trustCloudflare,omitempty"`
+
+	// Core only: the addresses it checks every minute (package uptime).
+	Uptime *UptimeSettings `json:"uptime,omitempty"`
 
 	// Core only: the servers it controls, and the client certificate it shows them.
 	Servers []Agent  `json:"servers,omitempty"`
@@ -99,6 +113,9 @@ type State struct {
 
 	// Core only: apps deployed from git to one or more servers.
 	Apps []App `json:"apps,omitempty"`
+
+	// Database backups of this server's own containers.
+	DBBackup *DBBackup `json:"dbBackup,omitempty"`
 }
 
 // App is a git repository deployed to servers: the core clones or pulls it on each
@@ -168,6 +185,10 @@ type AppTarget struct {
 	// PeaksWhileDeploying keeps recording the server's peaks during a deploy. Off, the
 	// default, a deploy's own load does not count as a peak.
 	PeaksWhileDeploying bool `json:"peaksWhileDeploying,omitempty"`
+
+	// CheckUp is how many seconds a deploy waits for the app's containers to come up
+	// before it counts as failed. 0, the default, trusts the command's exit code.
+	CheckUp int `json:"checkUp,omitempty"`
 }
 
 // AppRunRef is what the core remembers of the latest deploy on one server.
@@ -179,6 +200,9 @@ type AppRunRef struct {
 	Trigger  string    `json:"trigger,omitempty"`
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
+	// Unchecked: the deploy asked for the check that the app came up, and the server
+	// was too old to run it.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 func (s *State) App(id string) *App {
@@ -333,6 +357,8 @@ type Store struct {
 	mu   sync.RWMutex
 	path string
 	st   State
+
+	tfaSaved []byte // twofactor.json as last written, nil while there is none
 }
 
 func Open(path string) (*Store, error) {
@@ -350,7 +376,11 @@ func Open(path string) (*Store, error) {
 	if err := json.Unmarshal(b, &s.st); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if s.st.Normalize() {
+	moved, err := s.loadTwoFactor()
+	if err != nil {
+		return nil, err
+	}
+	if s.st.Normalize() || moved {
 		if err := s.save(&s.st); err != nil {
 			return nil, err
 		}
@@ -381,11 +411,18 @@ func (s *Store) Update(fn func(*State) error) error {
 }
 
 func (s *Store) save(st *State) error {
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
+	prev := s.tfaSaved
+	if err := s.saveTwoFactor(st); err != nil {
 		return err
 	}
-	return WriteFileAtomic(s.path, b, 0o600)
+	b, err := json.MarshalIndent(withoutTwoFactor(st), "", "  ")
+	if err == nil {
+		err = WriteFileAtomic(s.path, b, 0o600)
+	}
+	if err != nil {
+		s.restoreTwoFactor(prev) // Update keeps the old state: the files must too
+	}
+	return err
 }
 
 func clone(st *State) State {

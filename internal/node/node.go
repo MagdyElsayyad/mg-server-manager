@@ -12,6 +12,7 @@ import (
 	"servergate/internal/alerts"
 	"servergate/internal/certs"
 	"servergate/internal/config"
+	"servergate/internal/dbbackup"
 	"servergate/internal/deploy"
 	"servergate/internal/docker"
 	"servergate/internal/metrics"
@@ -26,7 +27,9 @@ type Node struct {
 	cfg     *config.Config
 	st      *store.Store
 	dc      *docker.Client
+	imgs    imgCheck
 	ng      *nginx.Manager
+	comp    composeState
 	col     *metrics.Collector
 	certs   *certs.Manager
 	al      *alerts.Manager
@@ -36,6 +39,7 @@ type Node struct {
 	version string
 	upd     updater
 	runs    *deploy.Runner
+	dbs     *dbbackup.Manager
 	pm2     pm2State
 }
 
@@ -61,6 +65,7 @@ func New(ctx context.Context, d Deps) *Node {
 	}
 	go n.collectUpdate()
 	go n.runs.Run(ctx)
+	n.startDBBackups(ctx)
 	return n
 }
 
@@ -86,12 +91,18 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /containers/{id}/memory-limit", s.postMemoryLimit)
 	m.HandleFunc("DELETE /containers/{id}", s.deleteContainer)
 	m.HandleFunc("GET /containers/{id}/logs", s.getLogs)
+	m.HandleFunc("GET /compose/{project}", s.composeRoute(s.getCompose))
+	m.HandleFunc("PUT /compose/{project}", s.composeRoute(s.putCompose))
+	m.HandleFunc("POST /compose/{project}/up", s.composeRoute(s.postComposeUp))
+	m.HandleFunc("GET /compose/jobs/{id}", s.composeRoute(s.getComposeJob))
 	m.HandleFunc("GET /docker/df", s.getDiskUsage)
 	m.HandleFunc("POST /docker/prune", s.postPrune)
 	m.HandleFunc("GET /docker/storage", s.getStorage)
 	m.HandleFunc("POST /docker/cleanup", s.postCleanup)
 	m.HandleFunc("GET /disk/folders", s.getFolders)
 	m.HandleFunc("GET /targets", s.getTargets)
+	m.HandleFunc("GET /images/updates", s.getImageUpdates)
+	m.HandleFunc("POST /images/check", s.postImageCheck)
 
 	// PM2 apps on the host
 	m.HandleFunc("GET /pm2", s.getPM2)
@@ -105,6 +116,9 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /domains/{id}/cert", s.postCert)
 	m.HandleFunc("POST /domains/{id}/probe", s.postProbe)
 	m.HandleFunc("POST /domains/conflicts", s.postConflicts)
+	m.HandleFunc("GET /dns", s.getDNS)
+	m.HandleFunc("PUT /dns", s.putDNS)
+	m.HandleFunc("DELETE /dns", s.deleteDNS)
 
 	// backup and restore of this server's own settings (see server.postBackup)
 	m.HandleFunc("GET /backup", s.getBackup)
@@ -117,6 +131,15 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("GET /nginx/config", s.getNginxConfig)
 	m.HandleFunc("GET /nginx/logs", s.getNginxLogs)
 	m.HandleFunc("GET /nginx/sites", s.getNginxSites)
+
+	// database backups, see package dbbackup
+	m.HandleFunc("GET /db-backups", s.getDBBackups)
+	m.HandleFunc("PUT /db-backups/settings", s.putDBBackupSettings)
+	m.HandleFunc("POST /db-backups/password", s.postDBBackupPassword)
+	m.HandleFunc("GET /db-backups/job/logs", s.getDBBackupLogs)
+	m.HandleFunc("GET /db-backups/databases/{name}", s.getDBBackup)
+	m.HandleFunc("PUT /db-backups/databases/{name}", s.putDBBackup)
+	m.HandleFunc("POST /db-backups/databases/{name}/{action}", s.postDBBackupRun)
 
 	// alerts
 	m.HandleFunc("GET /alerts", s.getAlerts)
