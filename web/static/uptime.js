@@ -117,7 +117,7 @@ export function uptime(root) {
     if (!list.length) {
       const all = pickAll("domain");
       replace(body, h("div", { class: "card" }, empty("Nothing is watched yet",
-        "The core can open your domains every minute, tell you when one stops answering, and keep its uptime. Alerts use the webhook and email of the core's Alerts page.",
+        "The core can open your domains every minute, tell you when one stops answering, and keep its uptime. Alerts go to the channels set on the core's Alerts page.",
         h("div", { class: "row" }, all.length ? watchAll(all, "Watch all domains", "primary") : null,
           h("button", { type: "button", "data-key": "add", onclick: () => edit(null) }, "Add an address by hand")))));
       return;
@@ -221,7 +221,7 @@ export function uptime(root) {
       byHand ? field("Address", addr, "http:// or https://, reached from the core")
         : [h("p", { class: "muted" }, "The core opens ", h("strong", {}, new URL(c.url).host), " and follows the domain when it gets HTTPS or moves to another server."), field("Path", addr, "a page that shows the app works")],
       field("Expected HTTP status", expect, "empty: any below 500 is up, also 401, 403 and redirects"),
-      check("Alert me", alert, "When it is down 3 times in a row, and when it is back. Uses the webhook and email of the core's Alerts page."),
+      check("Alert me", alert, "When it is down 3 times in a row, and when it is back. Uses the channels set on the core's Alerts page."),
       err, h("div", { class: "form-actions" }, h("button", { type: "button", onclick: () => dr.close() }, "Cancel"), save));
     const dr = drawer(c ? `Edit ${c.name}` : "Watch an address", form);
     addr.focus();
