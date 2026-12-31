@@ -1,6 +1,6 @@
 // Package certs issues and renews Let's Encrypt certificates with the HTTP-01
-// challenge. nginx forwards /.well-known/acme-challenge/ to the gate, which answers
-// from memory, so no shared webroot or certbot container is needed.
+// challenge, or with DNS-01 for the domains that ask for it (see dns.go). For HTTP-01,
+// nginx forwards /.well-known/acme-challenge/ to the gate, which answers from memory, so no shared webroot or certbot container is needed.
 package certs
 
 import (
@@ -135,7 +135,10 @@ func (m *Manager) issue(ctx context.Context, d store.Domain, skipProbe bool) err
 	if err := m.apply(ctx); err != nil {
 		return err
 	}
-	if !skipProbe {
+	if d.DNS && m.st.Snapshot().DNS == nil {
+		return ErrNoToken // before Let's Encrypt counts an order that nobody can finish
+	}
+	if !skipProbe && !d.DNS {
 		for _, n := range d.Names {
 			if err := m.Probe(ctx, n); err != nil {
 				return err
@@ -152,6 +155,12 @@ func (m *Manager) issue(ctx context.Context, d store.Domain, skipProbe bool) err
 	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(d.Names...))
 	if err != nil {
 		return fmt.Errorf("acme order: %w", err)
+	}
+	if d.DNS {
+		// The loop below then finds every name proven already.
+		if err := m.proveDNS(ctx, client, order.AuthzURLs); err != nil {
+			return err
+		}
 	}
 	for _, zurl := range order.AuthzURLs {
 		z, err := client.GetAuthorization(ctx, zurl)
@@ -187,7 +196,7 @@ func (m *Manager) issue(ctx context.Context, d store.Domain, skipProbe bool) err
 	if err != nil {
 		return fmt.Errorf("acme order: %w", err)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return err
 	}
@@ -279,7 +288,7 @@ func (m *Manager) client(ctx context.Context) (*acme.Client, error) {
 	return c, nil
 }
 
-// RenewLoop renews certificates within 30 days of expiry and retries failed ones.
+// RenewLoop renews certificates in the last third of their lifetime and retries failed ones.
 func (m *Manager) RenewLoop(ctx context.Context) {
 	timer := time.NewTimer(2 * time.Minute)
 	defer timer.Stop()
@@ -293,21 +302,22 @@ func (m *Manager) RenewLoop(ctx context.Context) {
 			if !d.Enabled || !d.HTTPS {
 				continue
 			}
-			due := d.Cert.NotAfter.IsZero() || time.Until(d.Cert.NotAfter) < 30*24*time.Hour
-			recent := time.Since(d.Cert.Tried) < 6*time.Hour
-			if due && !recent && d.Cert.State != "pending" {
+			if renewDue(d.Cert, m.renewStart(d), time.Now()) {
 				log.Printf("certs: renewing %s", d.Primary())
 				if err := m.Issue(ctx, d.ID, false); err != nil {
 					log.Printf("certs: %s: %v", d.Primary(), err)
 				}
 			}
 		}
-		timer.Reset(6 * time.Hour)
+		timer.Reset(renewEvery)
 	}
 }
 
 // RemoveFiles deletes a domain's certificate folder after the domain is deleted.
 func (m *Manager) RemoveFiles(primary string) {
+	if primary == "" {
+		return // its folder would be the one that holds every certificate
+	}
 	fc, _ := m.paths(primary)
 	_ = os.RemoveAll(filepath.Dir(fc))
 }

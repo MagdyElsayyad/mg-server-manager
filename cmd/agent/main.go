@@ -21,6 +21,7 @@ import (
 	"servergate/internal/agent"
 	"servergate/internal/alerts"
 	"servergate/internal/certs"
+	"servergate/internal/compose"
 	"servergate/internal/config"
 	"servergate/internal/docker"
 	"servergate/internal/link"
@@ -71,8 +72,10 @@ func run() error {
 	col := metrics.NewCollector(metrics.NewHostReader(cfg.HostProc, cfg.HostRoot), dc, cfg.SampleInterval,
 		filepath.Join(cfg.DataDir, "metrics.json.gz"))
 	al := alerts.New(st, col)
+	al.Start(ctx, filepath.Join(cfg.DataDir, "alerts.json"))
 	alerts.SetHostname(func() string { return col.Latest().Hostname })
 	col.OnSample = al.Evaluate
+	al.WatchCrashes(dc)
 	apply := func(ctx context.Context) error { return ng.Apply(ctx, st.Snapshot().Domains) }
 	cm := certs.New(cfg, st, apply, ng.CertPaths)
 	nd := node.New(ctx, node.Deps{Config: cfg, Store: st, Docker: dc, Nginx: ng, Metrics: col, Certs: cm,
@@ -157,6 +160,8 @@ func subcommand(cmd string, args []string) int {
 		return setup(args)
 	case nginx.ConfHelperCommand:
 		return nginx.RunConfHelper()
+	case compose.HelperCommand:
+		return compose.RunHelper(args)
 	case selfupdate.HelperCommand:
 		return selfupdate.Run(args)
 	case pm2.HelperCommand:
