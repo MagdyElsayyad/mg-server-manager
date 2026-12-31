@@ -418,7 +418,7 @@ func (m *Manager) once(appID, target string, req request, tn *turn) (replaced bo
 	m.setLast(appID, target, ref)
 	spec := SpecFor(a, t, m.call.Name(server), commit, req.Trigger, req.User)
 	if spec.CheckUp > 0 {
-		spec.CheckSkip = NestedDirs(snap, t)
+		spec.CheckSkip = NestedDirs(&snap, t)
 	}
 	limit :=time.Duration(max(t.TimeoutMin, 1)) * time.Minute
 
