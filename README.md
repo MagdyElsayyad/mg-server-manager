@@ -650,7 +650,7 @@ Layout:
 - `internal/docker`: minimal Engine API client
 - `internal/metrics`: `/proc` reader and the history ring buffers
 - `internal/nginx`: vhost templates, apply/test/rollback
-- `internal/certs`: ACME (HTTP-01) issuance and renewal
+- `internal/certs`: ACME (HTTP-01, or DNS-01 through Cloudflare) issuance and renewal
 - `internal/alerts`: rules, webhook and email
 - `internal/server`: the core's HTTP API, sign-in, and `/api/s/<server>/…` routing
 - `web/static`: the UI (plain ES modules, no build step), embedded in the binary
@@ -659,7 +659,7 @@ Layout:
 
 - The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`).
 - One admin account, password only (no two-factor).
-- No wildcard certificates, because those need a DNS challenge.
+- Certificates proven through DNS, wildcards included, work only with DNS at Cloudflare, one token per server, and no `_acme-challenge` delegated with a CNAME.
 - Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).
 - Alert history is kept in memory and clears on restart. Metric history survives restarts.

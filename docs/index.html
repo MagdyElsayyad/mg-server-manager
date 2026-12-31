@@ -871,6 +871,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <p><span class="ui">Add domain</span>: one or more names (the first is the main one) and where they go: a <b>container</b> and its port, a <b>host port</b>, or an <b>address</b> (see <a href="#targets">Domain targets</a>). The form warns when another nginx config already serves one of the names. Options:</p>
   <div class="cards">
     <div class="card"><h3>HTTPS</h3><p>A free Let's Encrypt certificate, issued once DNS points here and renewed before it expires. <i>Send HTTP visitors to HTTPS</i> redirects. <i>The app itself serves HTTPS</i> is for the rare app that only speaks HTTPS inside the server.</p></div>
+    <div class="card"><h3>Wildcards and DNS proof</h3><p>A name such as <code>*.example.com</code> needs <i>Prove ownership through DNS</i> and a Cloudflare API token with <i>Zone: Read</i> and <i>DNS: Edit</i> for this server's zones. The gate adds the <code>_acme-challenge</code> TXT records, waits for them, and removes them. The switch also helps names that port 80 does not reach. One token per server, never shown again.</p></div>
     <div class="card"><h3>Traffic</h3><p><i>Allow WebSockets</i> (on by default), an <i>upload size limit</i> in MB (0 keeps nginx's default), <i>requests per second per visitor</i> (0 for no limit), and <i>Only allow these IPs</i>. See <a href="#high-traffic">High traffic</a>.</p></div>
     <div class="card"><h3>Extra nginx directives</h3><p>Added inside the domain's <code>location</code> block, such as <code>proxy_read_timeout 300s;</code>. nginx checks them before anything goes live.</p></div>
     <div class="card"><h3>Enabled</h3><p>Turn off to stop serving the domain without deleting it.</p></div>
@@ -1191,7 +1192,7 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
       <tr><td><code>internal/docker</code></td><td>Minimal Engine API client.</td></tr>
       <tr><td><code>internal/metrics</code></td><td><code>/proc</code> reader and the history ring buffers.</td></tr>
       <tr><td><code>internal/nginx</code></td><td>Vhost templates, apply/test/rollback.</td></tr>
-      <tr><td><code>internal/certs</code></td><td>ACME (HTTP-01) issuance and renewal.</td></tr>
+      <tr><td><code>internal/certs</code></td><td>ACME (HTTP-01, or DNS-01 through Cloudflare) issuance and renewal.</td></tr>
       <tr><td><code>internal/alerts</code></td><td>Rules, webhook and email.</td></tr>
       <tr><td><code>internal/deploy</code></td><td>App deploys: the queue per app and folder, the runner containers, history, webhooks and polling.</td></tr>
       <tr><td><code>internal/store</code></td><td>The core's <code>state.json</code>: servers, apps and their server entries, alerts, allowlist.</td></tr>
@@ -1208,7 +1209,7 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
   <ul>
     <li>The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with <code>-bind</code>).</li>
     <li>One admin account, password only (no two-factor).</li>
-    <li>No wildcard certificates, because those need a DNS challenge.</li>
+    <li>Certificates proven through DNS, wildcards included, work only with DNS at Cloudflare, one token per server, and no <code>_acme-challenge</code> delegated with a CNAME.</li>
     <li>Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.</li>
     <li>App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).</li>
     <li>Alert history is kept in memory and clears on restart. Metric history survives restarts.</li>
