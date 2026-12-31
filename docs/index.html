@@ -669,7 +669,7 @@ cd /opt/mg-server-gate &amp;&amp; sudo docker compose up -d</pre></div>
   <p>Alerts are set once, on the core's <span class="ui">Alerts</span> page, and cover every server. The core gives each agent its thresholds, collects what each finds, and sends alerts through its own webhook, Telegram, ntfy and email, naming the server. It also alerts when an agent stops answering for longer than “For (minutes)”, and again when it answers. An agent's own Alerts page shows its alerts and limits, read-only.</p>
 <pre class="diagram">your browser ──► core (mg-server-gate) ──mutual TLS──► agent :&lt;port&gt;  (server 2)
                                         └─mutual TLS──► agent :&lt;port&gt;  (server 3)</pre>
-  <p>The core connects to the agent, never the other way round. The agent's port answers only the core, behind three locks:</p>
+  <p>Normally the core connects to the agent. An agent the core cannot reach connects to the core instead (see <a href="#agent-nat">Agents behind NAT</a>), over the same mutual TLS. The agent's port answers only the core, behind three locks:</p>
   <div class="cards">
     <div class="card"><h3><span class="num">1</span>Address allowlist</h3><p>The agent closes every connection not from the addresses given at install (<code>-allow</code>), before reading a single byte.</p></div>
     <div class="card"><h3><span class="num">2</span>Pinned mutual TLS</h3><p>The token carries the core certificate's fingerprint. The core pins the agent's certificate once the agent proves it holds the token's secret.</p></div>
@@ -731,6 +731,14 @@ sudo iptables -L DOCKER-USER -n -v    <span class="c"># shows the DROP rule</spa
     </tbody>
   </table></div>
 
+  <h3 id="agent-nat">Agents behind NAT<a class="anchor" href="#agent-nat">#</a></h3>
+  <p>When the core can't reach a server (NAT, a home line, a firewall that only lets connections out), its agent can connect to the core instead. It is off on both sides until you turn it on.</p>
+  <ol class="steps">
+    <li><span class="t">Open a link port on the core</span><p>Set <code>GATE_LINK_LISTEN=:7444</code> in the core's <code>.env</code>, and in a <code>docker-compose.override.yml</code> next to its <code>docker-compose.yml</code> pass that variable on and publish the port (<code>7444:7444</code>). Run <code>sudo docker compose up -d</code>, and open the port in the cloud firewall.</p></li>
+    <li><span class="t">Add the server with the box ticked</span><p>In <span class="ui">Servers → Add server</span>, tick <i>This server cannot be reached from the core: let it connect</i>. The install command then has <code>-connect '&lt;core-ip&gt;:7444'</code> instead of <code>-port</code> and <code>-allow</code>. Use the core's IP, or a domain that points straight at it: Cloudflare's proxy does not pass this port on.</p></li>
+  </ol>
+  <p>An installed agent changes direction under <span class="ui">Edit</span>: the panel shows the <code>.env</code> lines and commands for that server after you save. Before TLS, the agent proves it holds the token without sending it, so strangers can't fill the list of waiting agents. <b>The link port is one more port others can reach, and <code>GATE_AGENT_ALLOW</code> plays no part:</b> whoever steals a token can connect as that server from anywhere until you make a new one.</p>
+
   <h3 id="agent-options">Agent options &amp; settings<a class="anchor" href="#agent-options">#</a></h3>
   <p><code>setup</code> options:</p>
   <div class="table"><table>
@@ -750,6 +758,7 @@ sudo iptables -L DOCKER-USER -n -v    <span class="c"># shows the DROP rule</spa
     <tbody>
       <tr><td><code>GATE_AGENT_TOKEN</code></td><td>The token from the core. Paste a new one here after <span class="ui">New token</span> in the core.</td></tr>
       <tr><td><code>GATE_AGENT_ALLOW</code></td><td>The only addresses allowed to connect: the core's public IPs or CIDRs (a domain only if it isn't behind a proxy).</td></tr>
+      <tr><td><code>GATE_AGENT_CONNECT</code></td><td>The core's <code>host:port</code> (its <code>GATE_LINK_LISTEN</code> port), for an agent that connects to the core itself. It then opens no control port and needs no <code>GATE_AGENT_ALLOW</code>. Set by <code>setup -connect</code>.</td></tr>
       <tr><td><code>GATE_AGENT_BIND</code> / <code>GATE_AGENT_PORT</code></td><td>Where the control port is published on the host.</td></tr>
       <tr><td><code>GATE_IMAGE</code>, <code>COMPOSE_PROFILES</code>, <code>GATE_NGINX_CONTAINER</code>, <code>GATE_ACME_*</code>, <code>GATE_SAMPLE_INTERVAL</code>, <code>GATE_HTTP_PORT</code>, <code>GATE_HTTPS_PORT</code></td><td>Same meaning as for the core (see <a href="#settings">Settings</a>).</td></tr>
     </tbody>
@@ -1063,6 +1072,7 @@ sudo docker compose up -d</pre></div>
       <tr><td><code>GATE_CLOUDFLARE</code></td><td class="muted">off</td><td><code>on</code> forces the <span class="ui">Settings → Cloudflare</span> switch: read the visitor's real IP when a domain is proxied through Cloudflare. The gate trusts Cloudflare's edge ranges behind its nginx, refreshed from cloudflare.com once a day. Older compose files don't pass it on: add it under <code>environment</code>, or run <code>setup -force</code>.</td></tr>
       <tr><td><code>GATE_TRUSTED_PROXIES</code></td><td class="muted">none</td><td>Extra proxies in front of nginx, such as a load balancer, whose <code>X-Forwarded-For</code> is believed. The gate always trusts its own nginx container, whose addresses it reads from Docker.</td></tr>
       <tr><td><code>GATE_RUNNER_IMAGE</code></td><td><code>…/mg-server-gate-runner:latest</code></td><td>Image app deploys run in on this server (also an agent setting). Needs <code>sh</code>, git, ssh and the docker CLI. Older compose files don't pass it on: add <code>GATE_RUNNER_IMAGE: ${GATE_RUNNER_IMAGE:-}</code> under <code>environment</code>, or run <code>setup -force</code>.</td></tr>
+      <tr><td><code>GATE_LINK_LISTEN</code></td><td class="muted">off</td><td>Where agents the core can't reach connect to it, for example <code>:7444</code>. Publish that port too, and pass the variable on in a <code>docker-compose.override.yml</code>: older compose files don't. See <a href="#agent-nat">Agents behind NAT</a>.</td></tr>
     </tbody>
   </table></div>
 
@@ -1213,7 +1223,7 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
 <section class="doc" id="limits">
   <h2>Known limits<a class="anchor" href="#limits">#</a></h2>
   <ul>
-    <li>The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with <code>-bind</code>).</li>
+    <li>Every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with <code>-bind</code>), unless it connects to the core itself (see <a href="#agent-nat">Agents behind NAT</a>), which needs one more port open on the core.</li>
     <li>One admin account, with a password and optional two-factor codes (no passkeys).</li>
     <li>Certificates proven through DNS, wildcards included, work only with DNS at Cloudflare, one token per server, and no <code>_acme-challenge</code> delegated with a CNAME.</li>
     <li>Compose files are edited from the gate only for projects with a single file outside a git checkout, and projects are neither created nor taken down.</li>

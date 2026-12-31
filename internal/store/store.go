@@ -323,6 +323,7 @@ type Agent struct {
 	AgentFP string    `json:"agentFP,omitempty"` // pinned SHA-256 of the agent's certificate, hex
 	Paired  time.Time `json:"paired,omitzero"`
 	Created time.Time `json:"created"`
+	DialIn  bool      `json:"dialIn,omitempty"` // the agent connects to the core; Address and Port are not used
 }
 
 func (s *State) Server(id string) *Agent {

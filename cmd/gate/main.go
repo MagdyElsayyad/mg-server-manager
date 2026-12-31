@@ -80,6 +80,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if cfg.LinkListen != "" {
+		if err := fl.ListenLink(ctx, cfg.LinkListen); err != nil {
+			return err
+		}
+	}
 	server.AgentImage = agentImage
 	srv := server.New(ctx, server.Deps{Config: cfg, Store: st, Node: nd.Handler(), Fleet: fl,
 		ACME: cm.HandleChallenge, Static: web.FS(), Version: version})

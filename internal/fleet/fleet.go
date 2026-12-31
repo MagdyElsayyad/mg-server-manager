@@ -67,6 +67,7 @@ type Manager struct {
 	status map[string]Status
 	kick   chan struct{}
 	relay  *relay
+	links  *links // agents that connect to the core
 }
 
 // New loads the core's client certificate from the store, making one on first start.
@@ -84,8 +85,10 @@ func New(st *store.Store, version string) (*Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core certificate in state.json: %w", err)
 	}
-	return &Manager{st: st, cert: c, coreFP: fp, version: version, conns: map[string]*conn{},
-		status: map[string]Status{}, kick: make(chan struct{}, 1), relay: newRelay()}, nil
+	m := &Manager{st: st, cert: c, coreFP: fp, version: version, conns: map[string]*conn{},
+		status: map[string]Status{}, kick: make(chan struct{}, 1), relay: newRelay(), links: newLinks()}
+	m.links.arrive = m.Kick
+	return m, nil
 }
 
 func (m *Manager) CoreFP() string {
@@ -150,7 +153,7 @@ func (m *Manager) transport(a store.Agent) *http.Transport {
 		c.tr.CloseIdleConnections()
 	}
 	fp := a.AgentFP
-	tr := m.newTransport(m.cert, func() string { return fp })
+	tr := m.viaLink(m.newTransport(m.cert, func() string { return fp }), a)
 	m.conns[a.ID] = &conn{key: key, tr: tr}
 	return tr
 }
@@ -175,6 +178,7 @@ func (m *Manager) newTransport(cert tls.Certificate, fp func() string) *http.Tra
 }
 
 func (m *Manager) drop(id string) {
+	m.refreshLinks()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c := m.conns[id]; c != nil {
@@ -195,7 +199,7 @@ func (m *Manager) Pair(ctx context.Context, a store.Agent) error {
 	m.mu.Lock()
 	cert := m.cert
 	m.mu.Unlock()
-	tr := m.newTransport(cert, func() string { return "" })
+	tr := m.viaLink(m.newTransport(cert, func() string { return "" }), a)
 	defer tr.CloseIdleConnections()
 	nonce := auth.RandomToken(24)
 	body, _ := json.Marshal(agent.PairRequest{Nonce: nonce})
@@ -231,13 +235,16 @@ func (m *Manager) Pair(ctx context.Context, a store.Agent) error {
 		return nil
 	})
 	if err == nil {
-		log.Printf("fleet: paired with %s (%s:%d), agent %s", a.Name, a.Address, a.Port, pr.Version)
+		log.Printf("fleet: paired with %s (%s), agent %s", a.Name, Where(a), pr.Version)
 	}
 	return err
 }
 
 // explain turns a dial or TLS error into advice.
 func explain(a store.Agent, err error) error {
+	if a.DialIn {
+		return explainLink(err)
+	}
 	where := net.JoinHostPort(a.Address, strconv.Itoa(a.Port))
 	s := err.Error()
 	switch {
@@ -275,6 +282,9 @@ func (m *Manager) check(ctx context.Context, a store.Agent) {
 	if err == nil {
 		var ov json.RawMessage
 		ov, err = m.get(ctx, a, "/node/overview")
+		if m.retryLink(a, err) {
+			ov, err = m.get(ctx, a, "/node/overview")
+		}
 		if err != nil && strings.Contains(err.Error(), "different certificate") {
 			// The agent made a new certificate (its state was reset). Pairing again
 			// is safe: it only succeeds if the agent still has this server's secret.
@@ -392,6 +402,7 @@ func (m *Manager) Run(ctx context.Context, every time.Duration) {
 
 func (m *Manager) pollAll(ctx context.Context) {
 	var wg sync.WaitGroup
+	m.refreshLinks()
 	servers := m.st.Snapshot().Servers
 	for _, a := range servers {
 		wg.Add(1)

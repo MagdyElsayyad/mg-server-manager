@@ -103,12 +103,20 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	return s.Serve(ctx, ln)
 }
 
-// Serve serves the control API on ln, behind the allowlist, until ctx ends.
+// Serve serves the control API on ln until ctx ends: behind the allowlist, or on the
+// connections a Dialer made.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
-	al := &Listener{Listener: ln, Allow: s.Allow}
+	al := ln
+	d, dialer := ln.(*Dialer)
+	if !dialer {
+		al = &Listener{Listener: ln, Allow: s.Allow}
+	}
 	hs := &http.Server{Handler: s.Handler(), TLSConfig: s.TLSConfig(), ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
 		ErrorLog: log.New(quietTLS{}, "", 0)}
+	if dialer { // notice a dead connection, so that its place is free again
+		hs.HTTP2 = &http.HTTP2Config{SendPingTimeout: d.h2Ping, PingTimeout: d.h2Ping}
+	}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -13,6 +13,8 @@ services:
     environment:
       GATE_AGENT_TOKEN: ${GATE_AGENT_TOKEN:?set GATE_AGENT_TOKEN in .env}
       GATE_AGENT_ALLOW: ${GATE_AGENT_ALLOW:?set GATE_AGENT_ALLOW in .env}
+      # host:port of the core, for an agent that connects to it (a server behind NAT).
+      GATE_AGENT_CONNECT: ${GATE_AGENT_CONNECT:-}
       GATE_NGINX_CONTAINER: ${GATE_NGINX_CONTAINER:-mg-agent-nginx}
       GATE_NGINX_CERT_DIR: ${GATE_NGINX_CERT_DIR:-/etc/nginx/gate-certs}
       GATE_ACME_EMAIL: ${GATE_ACME_EMAIL:-}
