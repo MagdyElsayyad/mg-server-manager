@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"servergate/internal/alerts"
 	"servergate/internal/auth"
 	"servergate/internal/config"
 	"servergate/internal/deploy"
@@ -171,6 +172,10 @@ func (s *Server) checkBackup(in *backupFile, client netip.Addr) error {
 		return fmt.Errorf("this backup has format %d; this gate reads format %d or older: update the gate first", in.Format, backupFormat)
 	}
 	c := &in.Core
+	// The same rules as in the Alerts form, which a file did not go through.
+	if err := alerts.CheckChannels(c.Alerts); err != nil {
+		return fmt.Errorf("the alert settings in the backup: %w", err)
+	}
 	all := append([]netip.Prefix(nil), s.cfg.AllowedIPs...)
 	clean := []string{}
 	for _, v := range c.AllowedIPs {
@@ -219,6 +224,14 @@ func (s *Server) checkBackup(in *backupFile, client netip.Addr) error {
 		kept := a.Targets[:0]
 		for _, t := range a.Targets {
 			if t.Server == fleet.LocalID || seen[t.Server] {
+				// The same rule as the form: a wait that cannot work is refused.
+				timeout := t.TimeoutMin
+				if timeout < 1 || timeout > deploy.MaxTimeout {
+					timeout = deploy.DefaultTimeout
+				}
+				if err := deploy.CheckUpLimit(t.CheckUp, timeout); err != nil {
+					return fmt.Errorf("app %s, folder %s: %w", a.Name, t.Dir, err)
+				}
 				if t.Last != nil && !deploy.Finished(t.Last.State) {
 					t.Last.State, t.Last.Message, t.Last.Finished = deploy.StateFailed, "Interrupted: the gate was restored from a backup", time.Now()
 				}

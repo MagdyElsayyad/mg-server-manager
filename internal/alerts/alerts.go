@@ -103,6 +103,9 @@ func (m *Manager) Evaluate() {
 			cond["host.mem"] = fmt.Sprintf("Memory averaged %.0f%% over the last %s (threshold %.0f%%)", v, window, a.MemPct)
 		}
 	}
+	if a.MemGrowth {
+		growthProblems(m.col.MemGrowth(), now, cond)
+	}
 	h := m.col.Latest()
 	if a.DiskPct > 0 && h.DiskTotal > 0 && h.DiskPct >= a.DiskPct {
 		cond["host.disk"] = fmt.Sprintf("Disk is %.0f%% full (threshold %.0f%%)", h.DiskPct, a.DiskPct)
@@ -177,6 +180,7 @@ func Notify(ctx context.Context, a store.AlertSettings, e Event) error {
 // which find problems with it but leave telling anyone to the core.
 func Thresholds(a store.AlertSettings) store.AlertSettings {
 	return store.AlertSettings{CPUPct: a.CPUPct, MemPct: a.MemPct, DiskPct: a.DiskPct, ForMinutes: a.ForMinutes,
+		MemGrowth:     a.MemGrowth,
 		ContainerDown: a.ContainerDown, CertDays: a.CertDays, CooldownMin: a.CooldownMin}
 }
 
@@ -201,6 +205,10 @@ func NotifyAs(ctx context.Context, a store.AlertSettings, host string, e Event) 
 		if err := mail(ctx, a, subj, text+"\n\nTime: "+e.T.Format(time.RFC1123)); err != nil {
 			errs = append(errs, fmt.Errorf("email: %w", err))
 		}
+	}
+	if tried, failed := notifyChats(ctx, a, host, text, e); tried {
+		sent = true
+		errs = append(errs, failed...)
 	}
 	if !sent {
 		return nil

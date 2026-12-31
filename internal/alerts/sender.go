@@ -62,8 +62,15 @@ func perChannel(a store.AlertSettings) []channelPart {
 		out = append(out, channelPart{"email", store.AlertSettings{SMTPHost: a.SMTPHost, SMTPPort: a.SMTPPort,
 			SMTPUser: a.SMTPUser, SMTPPass: a.SMTPPass, SMTPFrom: a.SMTPFrom, SMTPTo: a.SMTPTo}, true})
 	}
-	rest := a
+	if hasTelegram(a) {
+		out = append(out, channelPart{"Telegram", store.AlertSettings{TelegramToken: a.TelegramToken, TelegramChat: a.TelegramChat}, true})
+	}
+	if a.NtfyURL != "" {
+		out = append(out, channelPart{"ntfy", store.AlertSettings{NtfyURL: a.NtfyURL, NtfyToken: a.NtfyToken}, true})
+	}
+	rest := a // half a channel, such as a token without its chat, is none
 	rest.WebhookURL = ""
+	rest.TelegramToken, rest.TelegramChat, rest.NtfyURL, rest.NtfyToken = "", "", "", ""
 	rest.SMTPHost, rest.SMTPPort, rest.SMTPUser, rest.SMTPPass, rest.SMTPFrom, rest.SMTPTo = "", 0, "", "", "", ""
 	if rest != Thresholds(rest) {
 		out = append(out, channelPart{"other", rest, false})

@@ -572,6 +572,7 @@ type fakeServers struct {
 	started []Spec
 	runs    map[string]*Run
 	n       int
+	checks  bool // knows the check that the app came up, as servers of this version
 }
 
 func (f *fakeServers) Name(s string) string { return s }
@@ -585,6 +586,9 @@ func (f *fakeServers) Call(ctx context.Context, server, method, path string, bod
 		f.started = append(f.started, s)
 		f.n++
 		r := &Run{ID: "run" + strconv.Itoa(f.n) + "xx", App: s.App, Commit: s.Commit, State: StateRunning, Started: time.Now()}
+		if f.checks {
+			r.CheckUp = s.CheckUp
+		}
 		f.runs[r.ID] = r
 		*out.(*Run) = *r
 	case method == http.MethodGet && strings.HasPrefix(path, "/deploys/"):

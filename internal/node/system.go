@@ -150,19 +150,28 @@ type alertView struct {
 	store.AlertSettings
 	SMTPPass    string `json:"smtpPass"`
 	SMTPHasPass bool   `json:"smtpHasPass"`
+
+	// Likewise the tokens of Telegram and ntfy: never sent, only whether there is one.
+	TelegramToken    string `json:"telegramToken"`
+	TelegramHasToken bool   `json:"telegramHasToken"`
+	NtfyToken        string `json:"ntfyToken"`
+	NtfyHasToken     bool   `json:"ntfyHasToken"`
 }
 
 func (s *Node) getAlerts(w http.ResponseWriter, r *http.Request) {
 	a := s.st.Snapshot().Alerts
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"settings": alertView{AlertSettings: a, SMTPHasPass: a.SMTPPass != ""}, // the password never leaves the server
+		"settings": viewAlerts(a), // no password or token leaves the server
 		"firing":   s.al.Firing(),
 		"events":   s.al.Events(), "eventsKept": alerts.MaxEvents, // also after a restart
 	})
 }
 
 func (s *Node) putAlertSettings(w http.ResponseWriter, r *http.Request) {
-	var in store.AlertSettings
+	var in struct {
+		store.AlertSettings
+		NtfyForget bool `json:"ntfyForget"` // drop the saved ntfy token
+	}
 	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -193,10 +202,14 @@ func (s *Node) putAlertSettings(w http.ResponseWriter, r *http.Request) {
 		if in.SMTPHost == "" {
 			in.SMTPPass = ""
 		}
-		st.Alerts = in
+		if err := keepTokens(&in.AlertSettings, st.Alerts, in.NtfyForget); err != nil {
+			return err
+		}
+		st.Alerts = in.AlertSettings
 		return nil
 	})
-	if errors.Is(err, errSMTPPassword) {
+	var ce channelError
+	if errors.Is(err, errSMTPPassword) || errors.As(err, &ce) {
 		httpx.WriteErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -204,7 +217,8 @@ func (s *Node) putAlertSettings(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true,
+		"telegramHasToken": in.TelegramToken != "", "ntfyHasToken": in.NtfyToken != ""})
 }
 
 var errSMTPPassword = errors.New("the SMTP server changed: enter its password")
@@ -213,17 +227,19 @@ func clamp(v, lo, hi int) int { return max(lo, min(hi, v)) }
 
 func (s *Node) postAlertTest(w http.ResponseWriter, r *http.Request) {
 	a := s.st.Snapshot().Alerts
-	if a.WebhookURL == "" && (a.SMTPHost == "" || a.SMTPTo == "") {
-		httpx.WriteErr(w, http.StatusBadRequest, "save a webhook URL or email settings first")
+	channels := alerts.Channels(a)
+	if len(channels) == 0 {
+		httpx.WriteErr(w, http.StatusBadRequest, "save a webhook URL, Telegram, ntfy or email settings first")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	err := alerts.Notify(ctx, a, alerts.Event{T: time.Now(), Key: "test", State: "firing",
 		Message: "Test alert sent by " + user(r) + " from MG Server Gate."})
 	if err != nil {
-		httpx.WriteErr(w, http.StatusBadGateway, err.Error())
+		// The error has a line for each channel that failed, with its name.
+		httpx.WriteErr(w, http.StatusBadGateway, strings.ReplaceAll(err.Error(), "\n", "; "))
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "channels": channels})
 }

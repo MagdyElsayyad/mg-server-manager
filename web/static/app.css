@@ -329,6 +329,7 @@ pre.out {
   overflow: auto; max-height: 520px; white-space: pre-wrap; word-break: break-word; line-height: 1.5;
 }
 pre.logs { height: min(70vh, 720px); max-height: none; white-space: pre; word-break: normal; }
+pre.logs mark { background: var(--warning); color: #111; border-radius: 2px; }
 
 /* ---- drawer & modal ---------------------------------------------------------- */
 dialog { border: 0; padding: 0; color: var(--text); background: transparent; max-width: none; max-height: none; }

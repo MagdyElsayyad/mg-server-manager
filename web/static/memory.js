@@ -31,6 +31,7 @@ export function memory(root) {
   let data = null, first = true;
   let ctrs = new Map();      // container name -> what GET /containers says about it
   let pm2 = null, pm2At = 0; // PM2's own list of apps; asked for less often, each time takes a helper container
+  const restarted = new Set(); // containers restarted or started here whose growth the server still reports, until its next sample
   const open = new Set();    // groups whose processes are shown, kept across refreshes
   const refreshBtn = h("button", { type: "button", onclick: e => busy(e.currentTarget, () => load(true).catch(fail)) }, icon("restart"), "Refresh");
   const status = h("div", { class: "muted" }, "Reading the server's memory…");
@@ -72,6 +73,8 @@ export function memory(root) {
     // An agent from before suggestions sends neither.
     data.tips ||= [];
     for (const g of data.groups) g.id ||= `${g.kind}/${g.name}`;
+    const growing = data.tips.filter(t => t.rule === "growing").map(t => t.groups[0]);
+    for (const id of restarted) if (!growing.includes(id)) restarted.delete(id);
     if (list.status === "fulfilled") ctrs = new Map(list.value.map(c => [c.name, c]));
     status.hidden = true;
     content.hidden = false;
@@ -115,7 +118,7 @@ export function memory(root) {
     const down = c.nginx ? "Every site this nginx serves will be unavailable until it is back."
       : c.domains?.length ? `${c.domains.join(", ")} will be unavailable until it is back.` : null;
     const warn = act === "delete" ? "The container is deleted. Its volumes and image are kept. If it belongs to a compose project, docker compose up creates it again." : down;
-    return run(act === "start" ? null : `${label} ${c.name}?`, warn, label, c.name, () => act === "delete" ? node.del(path) : node.post(`${path}/${act}`));
+    return run(act === "start" ? null : `${label} ${c.name}?`, warn, label, c.name, async () => { await (act === "delete" ? node.del(path) : node.post(`${path}/${act}`)); restarted.add(`container/${c.name}`); });
   }
 
   function pm2Action(a, act) {
@@ -187,11 +190,20 @@ export function memory(root) {
       case "no-swap": return ["This server has no swap", "When memory runs out, Linux can only stop a program. A swap file of 2 to 4 GB gives it room."];
       case "swapped": return g && [`Restarting ${nameOf(g)} frees ${bytes(g.swap)} of swap`, "It holds more in swap than in memory. If it grows back after every restart, it probably leaks memory.", btn("Restart", act?.restart)];
       case "near-limit": return g && [`${nameOf(g)} uses ${pct(t.value)} of its memory limit`, `Docker stops it when it needs more than ${bytes(g.limit)}.`, btn("Change limit", act?.limit), btn("Restart", act?.restart)];
+      case "growing": return g && t.growth && !restarted.has(g.id) && [`${nameOf(g)}: memory keeps growing`, growthText(t.growth), btn("Restart", act?.restart), btn(g.limit ? "Change limit" : "Set limit", act?.limit)];
       case "no-limit": return groups.length && [`${groups.length} container${groups.length > 1 ? "s have" : " has"} no memory limit`, "If one of them leaks, it can take all of the server's memory. Pick one to give it a limit:",
         ...groups.slice(0, 8).map(x => btn(x.name, actionsOf(x)?.limit)), groups.length > 8 ? h("span", { class: "muted small" }, `and ${groups.length - 8} more in the list below`) : null];
       case "oom": return [`Linux stopped ${t.value} program${t.value > 1 ? "s" : ""} for lack of memory since the server started`, ["Containers that went over their own limit count too. On the server, ", h("code", {}, "sudo journalctl -k | grep -i oom"), " shows which."]];
     }
     return null; // a rule from a newer agent
+  }
+
+  // Why it grows is not known here: a cache that fills up looks the same as a mistake.
+  function growthText({ from, to, hours, perHour, limit, limitIn }) {
+    const when = limitIn < 1.5 ? "within about an hour" : limitIn < 48 ? `in about ${Math.round(limitIn)} hours` : `in about ${Math.round(limitIn / 24)} days`;
+    return [`From ${bytes(from)} to ${bytes(to)} in ${Math.round(hours)} hours, about ${bytes(perHour)} an hour. `,
+      limit ? `At this rate it reaches its limit of ${bytes(limit)} ${when}. ` : "It has no memory limit to stop it. ",
+      "A restart frees the memory. If it grows again, look for a cache without a maximum size, or something the app never lets go of."];
   }
 
   function renderTips() {
