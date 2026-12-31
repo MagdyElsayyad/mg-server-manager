@@ -183,6 +183,9 @@ type AppRunRef struct {
 	Trigger  string    `json:"trigger,omitempty"`
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
+	// Unchecked: the deploy asked for the check that the app came up, and the server
+	// was too old to run it.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 func (s *State) App(id string) *App {

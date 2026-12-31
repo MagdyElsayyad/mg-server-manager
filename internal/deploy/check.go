@@ -1,11 +1,27 @@
 package deploy
 
-import "fmt"
+import (
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"servergate/internal/store"
+)
 
 // How long the check after a deploy may wait for the app to come up, in seconds.
 const (
 	MinCheckUp = 10
 	MaxCheckUp = 600
+)
+
+// checkSettle is how long the script wants everything to stay up (its "settle"). An app
+// that is up only near the end of the wait still settles, so the check can take up to
+// the wait plus checkSettle. checkSlack is what the time limit must hold besides that:
+// the checkout, the command and the check's last look.
+const (
+	checkSettle = 10
+	checkSlack  = 30
 )
 
 // CheckUpLimit validates the seconds a deploy waits for the app to come up (0: no
@@ -17,8 +33,45 @@ func CheckUpLimit(seconds, timeoutMin int) error {
 	if seconds < MinCheckUp || seconds > MaxCheckUp {
 		return fmt.Errorf("wait %d to %d seconds for the app to come up", MinCheckUp, MaxCheckUp)
 	}
-	if seconds >= timeoutMin*60 {
-		return fmt.Errorf("waiting %d seconds for the app to come up does not fit in the time limit of %d min: raise the time limit or wait less", seconds, timeoutMin)
+	if most := timeoutMin*60 - checkSettle - checkSlack; seconds > most {
+		return fmt.Errorf("waiting %d seconds for the app to come up does not fit in the time limit of %d min: the check needs %d seconds more to see that the app stays up, and the checkout and the command need time too. Wait at most %d seconds, or raise the time limit",
+			seconds, timeoutMin, checkSettle, max(0, most))
+	}
+	return nil
+}
+
+// maxCheckSkip is how many folders one check may leave out.
+const maxCheckSkip = 200
+
+// NestedDirs lists the folders of other checkouts (of any app) on t's server that lie
+// inside t's folder. Their containers are not t's: its check leaves them out.
+func NestedDirs(st *store.State, t *store.AppTarget) []string {
+	var out []string
+	for _, a := range st.Apps {
+		for _, o := range a.Targets {
+			if o.ID != t.ID && o.Server == t.Server && strings.HasPrefix(o.Dir, t.Dir+"/") {
+				out = append(out, o.Dir)
+			}
+		}
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > maxCheckSkip {
+		out = out[:maxCheckSkip]
+	}
+	return out
+}
+
+// checkSkipDirs validates the folders a check leaves out: clean folders inside dir,
+// with only the characters a folder may have.
+func checkSkipDirs(dir string, skip []string) error {
+	if len(skip) > maxCheckSkip {
+		return fmt.Errorf("at most %d folders can be left out of the check", maxCheckSkip)
+	}
+	for _, d := range skip {
+		if !dirRe.MatchString(d) || path.Clean(d) != d || !strings.HasPrefix(d, dir+"/") {
+			return fmt.Errorf("invalid folder to leave out of the check: %q", d)
+		}
 	}
 	return nil
 }
@@ -30,12 +83,27 @@ func CheckUpLimit(seconds, timeoutMin int) error {
 // name, file or profile the command used. "docker compose up --wait" would not do: it
 // fails on a one-shot service (a migration) that ended well.
 //
+// The folders listed in check-skip, other checkouts inside this one, are left out.
+//
 // The last line it prints becomes the run's message. It runs in busybox's sh.
 const checkScript = `#!/bin/sh
 set -u
 here=${0%/*}
-settle=10 # seconds everything must stay up, with no restart
+settle=10 # seconds everything must stay up, with no restart (checkSettle)
 say() { printf '==> %s\n' "$*"; }
+
+# Other apps' folders inside this one, one per line. Their names hold only letters,
+# digits and . _ - / (the core checks them), so splitting on white space is safe, and
+# set -f keeps the shell from expanding anything in them.
+skip=''
+if [ -f "$here/check-skip" ]; then skip=$(cat "$here/check-skip"); fi
+set -f
+skipped() {
+  for s in $skip; do
+    case $1 in "$s" | "$s"/*) return 0 ;; esac
+  done
+  return 1
+}
 
 # ids prints the folder's containers, without those of "docker compose run".
 ids() {
@@ -43,7 +111,9 @@ ids() {
     --format '{{.ID}}|{{.Label "com.docker.compose.oneoff"}}|{{.Label "com.docker.compose.project.working_dir"}}') || return 1
   printf '%s\n' "$all" | while IFS='|' read -r id oneoff dir; do
     case $oneoff in [Tt]rue) continue ;; esac
-    case $dir in "$MG_DIR" | "$MG_DIR"/*) printf '%s\n' "$id" ;; esac
+    case $dir in "$MG_DIR" | "$MG_DIR"/*) ;; *) continue ;; esac
+    if skipped "$dir"; then continue; fi
+    printf '%s\n' "$id"
   done
 }
 

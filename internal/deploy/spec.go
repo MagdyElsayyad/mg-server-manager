@@ -38,6 +38,9 @@ type Spec struct {
 	// CheckUp makes the deploy fail unless the app's containers come up within this many
 	// seconds after the command. 0, or a server too old to know it: no check.
 	CheckUp int `json:"checkUp,omitempty"`
+	// CheckSkip lists folders inside Dir that hold other checkouts: the check leaves
+	// their containers out.
+	CheckSkip []string `json:"checkSkip,omitempty"`
 }
 
 // EnvVar is an environment variable of the deploy command.
@@ -111,6 +114,9 @@ type Run struct {
 	Message  string    `json:"message,omitempty"`
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
+	// CheckUp is the wait for the app to come up that the server was given and will
+	// check. 0 from a server too old to check: the core can tell it did not.
+	CheckUp int `json:"checkUp,omitempty"`
 }
 
 // Finished reports whether a state is final.
@@ -204,7 +210,10 @@ func (s *Spec) Check() error {
 	if s.TimeoutMin < 1 || s.TimeoutMin > MaxTimeout {
 		s.TimeoutMin = DefaultTimeout
 	}
-	return CheckUpLimit(s.CheckUp, s.TimeoutMin)
+	if err := CheckUpLimit(s.CheckUp, s.TimeoutMin); err != nil {
+		return err
+	}
+	return checkSkipDirs(s.Dir, s.CheckSkip)
 }
 
 // runScript is the runner's entry point. It reads its settings from /mg-deploy/vars
@@ -330,6 +339,9 @@ func (s *Spec) Files() ([]byte, error) {
 	}
 	if s.CheckUp > 0 {
 		files = append(files, file{"check.sh", 0o644, checkScript})
+		if len(s.CheckSkip) > 0 {
+			files = append(files, file{"check-skip", 0o644, strings.Join(s.CheckSkip, "\n") + "\n"})
+		}
 	}
 	switch s.Auth {
 	case "key":

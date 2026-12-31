@@ -3,6 +3,7 @@ package deploy
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"servergate/internal/store"
 )
@@ -147,7 +149,8 @@ func TestCheckScript(t *testing.T) {
 		ok       bool
 		last     string // the run's message
 		from, to int    // when it ends
-		logs     string // the container whose log is shown
+		logs     string   // the container whose log is shown
+		skip     []string // other checkouts inside the app's folder
 	}{
 		{name: "healthy after a while", box: box{here(web), map[int][]string{0: {up(web, "web", "starting")}, 5: {up(web, "web", "healthy")}}},
 			limit: 60, ok: true, last: "The app is up: 1 container(s) checked", from: 15, to: 20},
@@ -177,6 +180,14 @@ func TestCheckScript(t *testing.T) {
 			limit: 60, ok: true, last: "The command started no docker compose containers from this folder: nothing to check"},
 		{name: "compose file in a subfolder", box: box{[]string{web + "|False|" + appDir + "/deploy"}, map[int][]string{0: {up(web, "web", "unhealthy")}}},
 			limit: 60, last: "web is unhealthy", logs: web},
+		{name: "broken containers of other apps inside the folder", box: box{
+			[]string{web + "|False|" + appDir, db + "|False|" + appDir + "/blog", "cc33|False|" + appDir + "/blog/deploy", "dd44|False|" + appDir + "/blogs"},
+			map[int][]string{0: {up(web, "web", ""), db + "|t1|exited|1||/blog-db-1|db", "cc33|t1|restarting|1||/deploy-web-1|web", up("dd44", "api", "")}}},
+			skip: []string{appDir + "/blog", appDir + "/staging"}, limit: 60, ok: true, last: "The app is up: 2 container(s) checked", from: 10, to: 12},
+		{name: "names that look like patterns are only names", box: box{
+			[]string{web + "|False|" + appDir, db + "|False|" + appDir + "/x"},
+			map[int][]string{0: {up(web, "web", ""), db + "|t1|exited|1||/x-db-1|db"}}},
+			skip: []string{appDir + "/*"}, limit: 60, last: "db exited with code 1", logs: db},
 		{name: "old stopped container the command left alone", box: box{here(web, db), map[int][]string{0: {up(web, "web", ""), db + "|t0|exited|137||/shop-old-1|old"}}},
 			before: true, limit: 60, ok: true, last: "The app is up: 1 container(s) checked", from: 10, to: 12},
 		{name: "a running container is checked even if untouched", box: box{here(web), map[int][]string{0: {up(web, "web", "unhealthy")}}},
@@ -195,6 +206,9 @@ func TestCheckScript(t *testing.T) {
 				env := append(c.box.setUp(t, dir), "MG_DIR="+appDir)
 				script := filepath.Join(dir, "check.sh")
 				write(t, script, fakeTime+checkScript, 0o644)
+				if c.skip != nil {
+					write(t, filepath.Join(dir, "check-skip"), strings.Join(c.skip, "\n")+"\n", 0o644)
+				}
 				run := func(arg string) (string, int) {
 					cmd := exec.Command(argv[0], append(slices.Clone(argv[1:]), script, arg)...)
 					cmd.Env = env
@@ -350,11 +364,18 @@ func TestCheckUpLimit(t *testing.T) {
 	for _, c := range []struct {
 		seconds, timeout int
 		ok               bool
-	}{{0, 1, true}, {10, 1, true}, {59, 1, true}, {60, 1, false}, {60, 20, true}, {600, 20, true},
-		{-1, 20, false}, {9, 20, false}, {601, 20, false}} {
+	}{{0, 1, true}, {10, 1, true}, {20, 1, true}, {21, 1, false}, {59, 1, false}, {60, 20, true}, {600, 20, true},
+		{560, 10, true}, {561, 10, false}, {599, 10, false}, {-1, 20, false}, {9, 20, false}, {601, 20, false}} {
 		if err := CheckUpLimit(c.seconds, c.timeout); (err == nil) != c.ok {
 			t.Errorf("%d s in %d min: %v", c.seconds, c.timeout, err)
 		}
+	}
+	if err := CheckUpLimit(599, 10); err == nil || !strings.Contains(err.Error(), "at most 560 seconds") {
+		t.Errorf("the message does not say how long it may wait: %v", err)
+	}
+	// The limit counts the settle time the script uses.
+	if !strings.Contains(checkScript, "\nsettle="+strconv.Itoa(checkSettle)+" ") {
+		t.Error("the script's settle time is not checkSettle")
 	}
 	s := Spec{App: "abcd1234", Repo: "https://github.com/o/r.git", Branch: "main", Auth: "none", Dir: appDir, Command: DefaultCommand, CheckUp: 60}
 	if err := s.Check(); err != nil { // no time limit given: the default one counts
@@ -363,6 +384,84 @@ func TestCheckUpLimit(t *testing.T) {
 	s.CheckUp = 5
 	if s.Check() == nil {
 		t.Error("a server takes a wait that is out of range")
+	}
+	s.CheckUp = 60
+	s.CheckSkip = []string{appDir + "/staging", appDir + "/a/b"}
+	if err := s.Check(); err != nil {
+		t.Errorf("folders inside the app's: %v", err)
+	}
+	// They reach a shell script: only clean folders inside the app's own.
+	for _, bad := range []string{"/opt/apps/other", appDir, appDir + "/../x", appDir + "/x/", appDir + "//x", appDir + "/x y", appDir + "/*", appDir + "/x\n/etc", appDir + "-x/y"} {
+		s.CheckSkip = []string{bad}
+		if s.Check() == nil {
+			t.Errorf("a server takes %q as a folder to leave out", bad)
+		}
+	}
+}
+
+// A server too old for the check deploys without it: the core sees that it echoed no
+// wait, and the success says so instead of passing for a checked one. The spec carries
+// the other checkouts inside the folder.
+func TestManagerOldServerSkipsCheck(t *testing.T) {
+	watchEvery = 20 * time.Millisecond
+	for _, checks := range []bool{false, true} {
+		st, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		on, inside := tg("web2", false), tg("web2", false)
+		on.CheckUp, inside.ID, inside.Dir = 60, "web2in", on.Dir+"/blog"
+		_ = st.Update(func(s *store.State) error {
+			s.Apps = []store.App{{ID: "app1abcd", Name: "site", Repo: "https://github.com/o/r.git", Branch: "master", Auth: "none",
+				Parallel: true, Targets: []store.AppTarget{on, inside}}}
+			return nil
+		})
+		fs := &fakeServers{runs: map[string]*Run{}, checks: checks}
+		m := NewManager(context.Background(), st, fs, nil)
+		if _, err := m.Deploy("app1abcd", []string{on.ID}, shaA, "manual", "magdy"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the deploy to start", func() bool { return len(fs.specs()) == 1 })
+		if s := fs.specs()[0]; s.CheckUp != 60 || !slices.Equal(s.CheckSkip, []string{inside.Dir}) {
+			t.Errorf("spec: checkUp %d, checkSkip %q", s.CheckUp, s.CheckSkip)
+		}
+		waitFor(t, "the run to be watched", func() bool {
+			snap := st.Snapshot()
+			l := snap.App("app1abcd").Target(on.ID).Last
+			return l != nil && l.State == StateRunning
+		})
+		fs.finish(StateSucceeded)
+		var last *store.AppRunRef
+		waitFor(t, "the outcome", func() bool {
+			snap := st.Snapshot()
+			last = snap.App("app1abcd").Target(on.ID).Last
+			return last != nil && last.State == StateSucceeded
+		})
+		if last.Unchecked == checks || strings.Contains(last.Message, "too old") == checks {
+			t.Errorf("a server that checks: %v; recorded %+v", checks, last)
+		}
+	}
+}
+
+// Other checkouts inside a target's folder, on the same server, of any app.
+func TestNestedDirs(t *testing.T) {
+	st := &store.State{Apps: []store.App{
+		{ID: "app1", Targets: []store.AppTarget{
+			{ID: "t1", Server: "s1", Dir: appDir},
+			{ID: "t2", Server: "s1", Dir: appDir + "/staging"},
+			{ID: "t3", Server: "s2", Dir: appDir + "/other-server"},
+		}},
+		{ID: "app2", Targets: []store.AppTarget{
+			{ID: "t4", Server: "s1", Dir: appDir + "/blog"},
+			{ID: "t5", Server: "s1", Dir: appDir + "-next"},
+			{ID: "t6", Server: "s1", Dir: "/opt/apps"},
+		}},
+	}}
+	if got := NestedDirs(st, &st.Apps[0].Targets[0]); !slices.Equal(got, []string{appDir + "/blog", appDir + "/staging"}) {
+		t.Errorf("inside %s: %q", appDir, got)
+	}
+	if got := NestedDirs(st, &st.Apps[0].Targets[1]); len(got) != 0 {
+		t.Errorf("inside the staging folder: %q", got)
 	}
 }
 
@@ -377,5 +476,11 @@ func TestCheckUpSpec(t *testing.T) {
 	on.Repo, on.Auth = "https://github.com/o/r.git", "none"
 	if f := specFiles(t, on); !strings.Contains(f["vars"], "MG_CHECK_UP='90'\n") {
 		t.Errorf("the wait is missing from vars (files: %v): %s", slices.Sorted(maps.Keys(f)), f["vars"])
+	} else if _, ok := f["check-skip"]; ok {
+		t.Error("a check-skip file with no folder to leave out")
+	}
+	on.CheckSkip = []string{"/opt/apps/s2/a", "/opt/apps/s2/b"}
+	if f := specFiles(t, on); f["check-skip"] != "/opt/apps/s2/a\n/opt/apps/s2/b\n" {
+		t.Errorf("check-skip: %q", f["check-skip"])
 	}
 }

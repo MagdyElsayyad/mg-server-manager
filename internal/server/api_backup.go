@@ -219,6 +219,14 @@ func (s *Server) checkBackup(in *backupFile, client netip.Addr) error {
 		kept := a.Targets[:0]
 		for _, t := range a.Targets {
 			if t.Server == fleet.LocalID || seen[t.Server] {
+				// The same rule as the form: a wait that cannot work is refused.
+				timeout := t.TimeoutMin
+				if timeout < 1 || timeout > deploy.MaxTimeout {
+					timeout = deploy.DefaultTimeout
+				}
+				if err := deploy.CheckUpLimit(t.CheckUp, timeout); err != nil {
+					return fmt.Errorf("app %s, folder %s: %w", a.Name, t.Dir, err)
+				}
 				if t.Last != nil && !deploy.Finished(t.Last.State) {
 					t.Last.State, t.Last.Message, t.Last.Finished = deploy.StateFailed, "Interrupted: the gate was restored from a backup", time.Now()
 				}

@@ -334,7 +334,7 @@ function appPage(root, app, id) {
       return h("tr", {},
         h("td", {}, h("div", { class: "cell-main" }, t.name), h("div", { class: "dir" }, t.dir), h("div", { class: "cell-sub" }, extras)),
         h("td", {}, runBadge(t),
-          t.last?.message && t.last.state !== "succeeded" ? h("div", { class: t.last.state === "failed" ? "error-text" : "cell-sub" }, t.last.message) : null,
+          t.last?.message && (t.last.state !== "succeeded" || t.last.unchecked) ? h("div", { class: t.last.state === "failed" || t.last.unchecked ? "error-text" : "cell-sub" }, t.last.message) : null,
           t.queued ? h("div", { class: "cell-sub" }, `then ${t.queued === "latest" ? "the latest commit" : short(t.queued)}`) : null,
           t.last ? h("div", { class: "cell-sub" }, `${triggerText[t.last.trigger] || t.last.trigger || ""} · ${waiting(t) ? "queued" : "started"} ${ago(t.last.started)}`) : null,
           // Not "running": what a deploy that did not succeed started may be there now.

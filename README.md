@@ -484,7 +484,7 @@ push ─► webhook /hooks/<app> ─┐
 - Your command runs **inside that container**, not on the host shell: use the docker CLI, not `systemctl` or host packages.
 - An SSH git server's host key is pinned on first contact. GitHub's and GitLab's published keys are built in.
 - One deploy per folder at a time: two folders of one app on one server deploy side by side. A push that arrives during a deploy runs right after it, and only the newest one waits. **Cancel** stops a running deploy, and the **time limit** stops one that hangs.
-- **History** shows the last 10 deploys in that folder, with their logs. **Deploy again** on an older commit is a rollback.
+- **History** shows the last 10 deploys in that folder, with their logs. **Roll back** goes back to an earlier version, and **Deploy again** runs a version once more (see [Check that the app came up](#check-that-the-app-came-up)).
 - Failed deploys, automatic deploys, and the first success after a failure are sent through the alert webhook and email (Alerts page).
 - Deleting an app stops deploying it and clears its history. Its containers and folders stay on the servers. **Duplicate** copies the repository, access and shared variables, not the servers: add those to the copy in other folders.
 - Keep the core and its agents on the same version. An older agent still deploys, but it runs one deploy of an app at a time even across folders, and shows all of the app's runs in each folder's history.
@@ -493,12 +493,12 @@ push ─► webhook /hooks/<app> ─┐
 
 Without this check, a deploy succeeds when its command exits with 0, even if the app dies a second later. Turn on **Check that it came up** in a server's **Edit** dialog, with how long to wait (60 seconds by default, 10 to 600). It is off for the servers you already have. For a new one it is ticked while the deploy command is the default one.
 
-After the command, the deploy looks at the docker compose containers started from the app's folder, or from a folder inside it:
+After the command, the deploy looks at the docker compose containers started from the app's folder, or from a folder inside it that is not another app's checkout:
 
 - It **succeeds** when every container runs (and is healthy, if it has a health check) or has exited with 0, such as a migration, and nothing changes for 10 seconds.
 - It **fails** at once when a container is unhealthy or exited with an error, and at the end of the wait when one still starts or keeps restarting. The log shows the container's last 20 lines, and the message names it: `web is unhealthy`.
 
-Containers that were already stopped and that the command left alone do not count, nor do those of `docker compose run` or the ones the command itself stopped, such as the old half of a blue/green deploy. (A stopped app that ends with an error code of its own, not 143 or 137, does count: remove it with `docker compose rm -sf`.) With no compose containers, the log says there was nothing to check and the deploy succeeds. A failed check stops nothing and undoes nothing: the new containers stay as they are. An app that dies later than those 10 seconds is not noticed. Give it a health check in its compose file: the deploy then waits until the app really answers, not only until it has started. The wait is part of the deploy's time limit and must be shorter. A server with an agent needs the agent updated: an older one skips the check.
+Containers that were already stopped and that the command left alone do not count, nor do those of `docker compose run` or the ones the command itself stopped, such as the old half of a blue/green deploy. (A stopped app that ends with an error code of its own, not 143 or 137, does count: remove it with `docker compose rm -sf`.) With no compose containers, the log says there was nothing to check and the deploy succeeds. A failed check stops nothing and undoes nothing: the new containers stay as they are. An app that dies later than those 10 seconds is not noticed. Give it a health check in its compose file: the deploy then waits until the app really answers, not only until it has started. The wait is part of the deploy's time limit: with the 10 seconds that everything must stay up, and time for the checkout and the command, it must be at least 40 seconds shorter. A server with an agent needs the agent updated: an older one deploys without the check, and the server's row then says so.
 
 To go back, press **Roll back** on an earlier version in **History**. It checks out that commit and runs the deploy command again. It does not bring back the database, the `.env` file or the image of that time, and the next push deploys the newest commit again.
 

@@ -417,7 +417,10 @@ func (m *Manager) once(appID, target string, req request, tn *turn) (replaced bo
 	}
 	m.setLast(appID, target, ref)
 	spec := SpecFor(a, t, m.call.Name(server), commit, req.Trigger, req.User)
-	limit := time.Duration(max(t.TimeoutMin, 1)) * time.Minute
+	if spec.CheckUp > 0 {
+		spec.CheckSkip = NestedDirs(snap, t)
+	}
+	limit :=time.Duration(max(t.TimeoutMin, 1)) * time.Minute
 
 	var run Run
 	var err error
@@ -444,6 +447,11 @@ func (m *Manager) once(appID, target string, req request, tn *turn) (replaced bo
 		return false
 	}
 	ref.ID, ref.State, ref.Message = run.ID, StateRunning, ""
+	// A server that echoes no wait does not know the check: it deploys without it.
+	ref.Unchecked = spec.CheckUp > 0 && run.CheckUp == 0
+	if ref.Unchecked {
+		log.Printf("deploy: %s on %s: the server is too old to check that the app came up", a.Name, where(m.call.Name(server), dir))
+	}
 	m.setLast(appID, target, ref)
 	m.watch(ctx, a.Name, appID, server, target, dir, ref, limit, prev)
 	return false
@@ -529,6 +537,9 @@ func (m *Manager) watch(ctx context.Context, name, appID, server, target, dir st
 		ref.State, ref.Message, ref.Finished = run.State, run.Message, run.Finished
 		if ref.Finished.IsZero() {
 			ref.Finished = time.Now()
+		}
+		if ref.Unchecked && ref.State == StateSucceeded {
+			ref.Message = "Deployed without checking that the app came up: the agent on " + m.call.Name(server) + " is too old for the check. Update it"
 		}
 		break
 	}

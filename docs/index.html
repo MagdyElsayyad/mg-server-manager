@@ -995,7 +995,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><b>Not the host shell.</b> Your command runs inside that container: use the docker CLI, not <code>systemctl</code> or host packages.</li>
     <li><b>Pinned host keys.</b> An SSH git server's host key is pinned on first contact; GitHub's and GitLab's published keys are built in.</li>
     <li><b>One at a time per folder.</b> Two folders of one app on one server deploy side by side. A push during a deploy runs right after it, and only the newest waits. <span class="ui">Cancel</span> stops a running deploy; the <b>time limit</b> stops one that hangs.</li>
-    <li><b>History &amp; rollback.</b> The last 10 deploys in each folder, with logs. <span class="ui">Deploy again</span> on an older commit is a rollback.</li>
+    <li><b>History &amp; rollback.</b> The last 10 deploys in each folder, with logs. <span class="ui">Roll back</span> on an earlier version checks it out and runs the deploy command again.</li>
     <li><b>Alerts.</b> Failed deploys, automatic deploys, and the first success after a failure go through the alert webhook and email. When one server holds the app in two folders, the message names the folder.</li>
     <li><b>Deleting an app</b> stops deploying it and clears its history. Its containers and folders stay on the servers.</li>
     <li><b>Duplicate</b> copies the repository, sign-in and shared variables, not the servers: add those to the copy in other folders.</li>
