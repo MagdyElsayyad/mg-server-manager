@@ -898,7 +898,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>
   <p>What is firing now, and recent events (fired and resolved). The last 500 are kept, also after a restart; on the core they come from all servers. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
   <div class="cards">
-    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
+    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days (it renews when a third of its lifetime is left, 30 days of 90 or 15 of 45, so keep this lower to hear only of failed renewals); a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
     <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint), a Telegram chat, an ntfy topic, and email over SMTP to one or more addresses. <span class="ui">Send test alert</span> tries every one you saved and names those that fail. Failed and automatic app deploys go the same way.</p></div>
   </div>
 </section>

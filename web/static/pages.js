@@ -842,7 +842,7 @@ export function alerts(root, app) {
       h("div", { class: "grid grid-4" }, field("CPU above (%)", f.cpuPct), field("Memory above (%)", f.memPct), field("Disk above (%)", f.diskPct), field("For (minutes)", f.forMinutes)),
       check("A container crashes, restart-loops or turns unhealthy", f.containerDown, "Containers you stop from the gate don't count."),
       h("div", { class: "grid grid-4" }, field("Certificate expires within (days)", f.certDays), field("Repeat at most every (minutes)", f.cooldownMin)),
-      h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off."),
+      h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off. Certificates renew when a third of their lifetime is left (30 days of 90, 15 of 45), so a certificate threshold below that alerts only when renewal fails."),
       h("fieldset", {}, h("legend", {}, "Webhook"), field("URL", f.webhookURL, "Slack, Discord, Mattermost or any JSON endpoint")),
       h("fieldset", {}, h("legend", {}, "Telegram"),
         h("ol", { class: "muted small" },
