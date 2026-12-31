@@ -409,7 +409,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
       <h2>Alerts</h2>
-      <p>By webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, expiring certificates.</p>
+      <p>By webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, containers and PM2 apps that keep crashing and coming back, expiring certificates.</p>
     </div>
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H12a4 4 0 0 1 4 4v-.5"/></svg></div>
@@ -898,7 +898,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>
   <p>What is firing now, and recent events (fired and resolved). The last 500 are kept, also after a restart; on the core they come from all servers. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
   <div class="cards">
-    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
+    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count), or a container or PM2 app that restarts 5 times in 10 minutes (Resolved after 15 minutes without a restart); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
     <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint) and email over SMTP, to one or more addresses. <span class="ui">Send test alert</span> tries both. Failed and automatic app deploys go the same way.</p></div>
   </div>
 </section>
@@ -1120,7 +1120,7 @@ sudo docker compose up -d</pre></div>
     <div class="card"><h3>Input checking</h3><p>Domains, container names, IPs and ports match strict patterns before reaching nginx. “Extra nginx directives” is the one free-form field: it may hold blocks of its own but can't close the <code>location</code> it is in or leave a quote open, and <code>nginx -t</code> still checks it.</p></div>
     <div class="card"><h3>Localhost by default</h3><p>The port binds to <code>127.0.0.1</code>. <code>setup -port</code> exposes plain HTTP: use it only to get started, then switch to HTTPS and bind back.</p></div>
     <div class="card"><h3>Locked-down container</h3><p>Read-only filesystem, no Linux capabilities, and <code>no-new-privileges</code>.</p></div>
-    <div class="card"><h3>PM2 helper</h3><p>To ask a host's PM2 something, the gate starts a short-lived container that runs as PM2's user, with only that user's PM2 folder mounted (read-only), no network and no capabilities. App environments never leave it: only names, IDs and states do.</p></div>
+    <div class="card"><h3>PM2 helper</h3><p>To ask a host's PM2 something (from the Memory page, or by itself at most once a minute for crash alerts), the gate starts a short-lived container that runs as PM2's user, with only that user's PM2 folder mounted (read-only), no network and no capabilities. App environments never leave it: only names, IDs and states do.</p></div>
   </div>
 </section>
 
@@ -1212,6 +1212,7 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
     <li>Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.</li>
     <li>App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).</li>
     <li>Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.</li>
+    <li>Crash alerts count restarts in memory: after the gate or an agent restarts, counting starts over (an open alert stays open). A PM2 app that is broken from its first start is not reported, and for PM2 the restarts you ask for count too.</li>
   </ul>
 </section>
 

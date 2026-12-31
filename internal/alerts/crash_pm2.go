@@ -381,6 +381,11 @@ func (a *pm2App) explain(q *pm2Answer, taken []bool, lately func(*pm2App, func(p
 func (a *pm2App) open(msg string) {
 	a.r.msg = msg
 	a.key = fmt.Sprintf("pm2.%d.%s", a.daemon.UID, a.label())
+	if a.name == "" && len(a.cmds) > 0 {
+		// Without PM2's name the label is only a script's base name, and two apps can share
+		// it (two folders with an index.js): one alert must not hide the other.
+		a.key += fmt.Sprintf(".%08x", uint32(a.cmds[0]))
+	}
 	if a.pause == 0 { // it was stopped lately, and is not now
 		a.wait = time.Time{}
 	}

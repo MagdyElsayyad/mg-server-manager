@@ -160,11 +160,36 @@ func TestPM2NameUnknown(t *testing.T) {
 		p.restart(i, cmd)
 		got = p.sample()
 	}
-	if got["pm2.1000.api.js"] != "PM2 app api.js restarted at least 6 times in 10 minutes" {
-		t.Errorf("got %v", got)
+	if len(got) != 1 || !strings.HasPrefix(keys(got), "pm2.1000.api.js.") {
+		t.Fatalf("got %v", got)
+	}
+	for _, msg := range got {
+		if msg != "PM2 app api.js restarted at least 6 times in 10 minutes" {
+			t.Errorf("got %q", msg)
+		}
 	}
 	if p.asked != 1 {
 		t.Errorf("PM2 was asked %d times", p.asked)
+	}
+}
+
+// Without PM2's names, two apps with the same script name in different folders are still
+// two alerts: one must not hide the other, or close it when it ends.
+func TestPM2NamelessAppsWithSameScript(t *testing.T) {
+	p := newPM2Sim(t)
+	const one, two = "node /srv/one/index.js", "node /srv/two/index.js"
+	i := p.app("one", one)
+	j := p.app("two", two)
+	p.quiet(3)
+	p.err = errors.New("PM2 took too long to answer")
+	var got map[string]string
+	for range 6 {
+		p.restart(i, one)
+		p.restart(j, two)
+		got = p.sample()
+	}
+	if len(got) != 2 {
+		t.Errorf("got %v, want 2 alerts", got)
 	}
 }
 
