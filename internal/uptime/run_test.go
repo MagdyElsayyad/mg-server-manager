@@ -105,7 +105,9 @@ func die(t *testing.T, how string, dead, healthy int) (out outage) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { m.Run(ctx); close(done) }()
-		time.Sleep(5 * time.Minute)
+		// Not on the minute: a check is due then, and whether it runs just before or
+		// after the server dies would be a matter of chance.
+		time.Sleep(5*time.Minute - time.Second)
 		mu.Lock()
 		diedAt = time.Now()
 		mu.Unlock()
