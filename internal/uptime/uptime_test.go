@@ -409,6 +409,12 @@ func TestAlertThatReachedNobody(t *testing.T) {
 	if reachedNobody(both, errors.Join(errors.New("webhook: EOF"))) || !reachedNobody(both, errors.Join(errors.New("a"), errors.New("b"))) {
 		t.Fatal("reachedNobody")
 	}
+	four := both
+	four.TelegramToken, four.TelegramChat, four.NtfyURL = "t", "1", "https://ntfy.example/x"
+	a, b, c, d := errors.New("webhook: EOF"), errors.New("email: EOF"), errors.New("telegram: EOF"), errors.New("ntfy: EOF")
+	if reachedNobody(four, errors.Join(a, b)) || !reachedNobody(four, errors.Join(a, b, c, d)) {
+		t.Fatal("reachedNobody does not count Telegram and ntfy")
+	}
 }
 
 func TestRestartKeepsState(t *testing.T) {
@@ -836,18 +842,27 @@ func TestCertificateOfTypedAddressOnOwnDomain(t *testing.T) {
 // All sites are in one DNS zone and that zone is broken. The core still finds the host
 // its alerts go to, so it is not offline.
 func TestBrokenZoneIsNotOffline(t *testing.T) {
-	r := newRig(t)
-	r.add("https://a.example.com", "https://b.example.com")
-	r.run(2 * time.Minute)
-	r.dnsDown, r.resolves = true, "hooks.example"
-	for _, h := range []string{"a", "b"} {
-		r.set(h+".example.com", "the core's DNS server gave no answer for its name")
+	for _, host := range []string{"hooks.example", "ntfy.example", "api.telegram.org"} {
+		t.Run(host, func(t *testing.T) {
+			r := newRig(t)
+			_ = r.st.Update(func(s *store.State) error {
+				s.Alerts.NtfyURL, s.Alerts.TelegramToken, s.Alerts.TelegramChat = "https://ntfy.example/x", "t", "1"
+				return nil
+			})
+			r.start()
+			r.add("https://a.example.com", "https://b.example.com")
+			r.run(2 * time.Minute)
+			r.dnsDown, r.resolves = true, host
+			for _, h := range []string{"a", "b"} {
+				r.set(h+".example.com", "the core's DNS server gave no answer for its name")
+			}
+			r.run(3 * time.Minute)
+			r.mu.Lock()
+			slices.Sort(r.sent)
+			r.mu.Unlock()
+			r.want("a.example.com is down", "b.example.com is down")
+		})
 	}
-	r.run(3 * time.Minute)
-	r.mu.Lock()
-	slices.Sort(r.sent)
-	r.mu.Unlock()
-	r.want("a.example.com is down", "b.example.com is down")
 }
 
 func TestReloadsAtOnce(t *testing.T) {

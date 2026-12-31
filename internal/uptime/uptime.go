@@ -604,7 +604,10 @@ func (m *Manager) hasNetwork(ctx context.Context) bool {
 		}
 	}
 	m.tried = m.now()
-	channels := []string{hostOf(m.alerts.WebhookURL), m.alerts.SMTPHost}
+	channels := []string{hostOf(m.alerts.WebhookURL), m.alerts.SMTPHost, hostOf(m.alerts.NtfyURL)}
+	if m.alerts.TelegramToken != "" {
+		channels = append(channels, "api.telegram.org")
+	}
 	m.mu.Unlock()
 	if len(names) == 0 {
 		return routed || !watched

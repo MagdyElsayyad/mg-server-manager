@@ -260,6 +260,12 @@ func reachedNobody(a store.AlertSettings, err error) bool {
 	if a.SMTPHost != "" && a.SMTPTo != "" {
 		n++
 	}
+	if a.TelegramToken != "" && a.TelegramChat != "" {
+		n++
+	}
+	if a.NtfyURL != "" {
+		n++
+	}
 	return len(parts(err)) >= n
 }
 
