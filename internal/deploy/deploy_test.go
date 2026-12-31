@@ -702,6 +702,12 @@ func TestManagerWebhookDeploy(t *testing.T) {
 	if snap.App("app1abcd").Target("web2").Last != nil {
 		t.Fatal("the server without auto-deploy was deployed")
 	}
+	// The outcome is saved before anyone is told: the job ends after both.
+	waitFor(t, "the deploys to finish", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.jobs) == 0
+	})
 	nmu.Lock()
 	defer nmu.Unlock()
 	if len(notes) != 2 || !strings.Contains(notes[0], "Deployed site (1111111)") || !strings.Contains(notes[1], "failed: exit 1") {

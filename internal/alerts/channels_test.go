@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -296,6 +299,71 @@ func TestCheckChannels(t *testing.T) {
 }
 
 // Agents get the limits and nothing that could send or sign in anywhere.
+// Every channel is tried and followed on its own: one that fails must not repeat messages
+// on another, nor keep the end of an alert from it.
+func TestSenderSeparatesTelegramAndNtfy(t *testing.T) {
+	all := hookAndMail
+	all.TelegramToken, all.TelegramChat = "123456:not-a-real-token-only-for-tests", "42"
+	all.NtfyURL, all.NtfyToken = "https://ntfy.example.com/t", "tk_a"
+	var names []string
+	for _, p := range perChannel(all) {
+		names = append(names, p.channel)
+		if own := Channels(p.a); !p.retry || !slices.Equal(own, []string{p.channel}) {
+			t.Errorf("the part for %s goes to %q, retry %v", p.channel, own, p.retry)
+		}
+	}
+	if !slices.Equal(names, Channels(all)) {
+		t.Errorf("parts %q, channels %q", names, Channels(all))
+	}
+	for _, half := range []store.AlertSettings{{TelegramToken: all.TelegramToken}, {TelegramChat: "42"}, {NtfyToken: "tk_a"}} {
+		if parts := perChannel(half); len(parts) != 0 {
+			t.Errorf("half a channel counts as %q", parts[0].channel)
+		}
+	}
+
+	for _, broken := range []string{"Telegram", "ntfy"} {
+		var mu sync.Mutex
+		got := map[string][]string{}
+		s := NewSender(context.Background(), func(_ context.Context, a store.AlertSettings, _ string, e Event) error {
+			mu.Lock()
+			defer mu.Unlock()
+			ch := strings.Join(Channels(a), "+")
+			got[ch] = append(got[ch], e.State)
+			if ch == broken {
+				return errors.New("no answer")
+			}
+			return nil
+		})
+		s.pauses = []time.Duration{time.Millisecond, time.Millisecond}
+		both := all
+		both.WebhookURL, both.SMTPHost, both.SMTPTo = "", "", ""
+
+		// Through the tracker, since its rounds are what repeated the alert.
+		var tr Tracker
+		now := time.Now()
+		for i := range 5 {
+			cond := map[string]string{"host.cpu": "CPU"}
+			if i == 4 {
+				cond = nil
+			}
+			_, send := tr.Step(now.Add(time.Duration(i)*2*failedPause), 24*time.Hour, cond, allKnown)
+			for _, e := range send {
+				answered := make(chan Outcome, 1)
+				s.Send(both, "h", e, func(o Outcome) { answered <- o })
+				tr.Answer(e.Key, e, <-answered)
+			}
+			waitSent(t, s)
+		}
+		works := map[string]string{"Telegram": "ntfy", "ntfy": "Telegram"}[broken]
+		if want := []string{"firing", "resolved"}; !slices.Equal(got[works], want) {
+			t.Errorf("%s is down: %s got %q, want %q", broken, works, got[works], want)
+		}
+		if want := []string{"firing", "firing", "firing"}; !slices.Equal(got[broken], want) || len(got) != 2 {
+			t.Errorf("%s is down: it was tried with %q, want %q; all: %q", broken, got[broken], want, got)
+		}
+	}
+}
+
 func TestThresholdsHoldNoChannel(t *testing.T) {
 	var a store.AlertSettings
 	v := reflect.ValueOf(&a).Elem()

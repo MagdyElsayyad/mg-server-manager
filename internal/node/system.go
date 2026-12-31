@@ -163,7 +163,7 @@ func (s *Node) getAlerts(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"settings": viewAlerts(a), // no password or token leaves the server
 		"firing":   s.al.Firing(),
-		"events":   s.al.Events(),
+		"events":   s.al.Events(), "eventsKept": alerts.MaxEvents, // also after a restart
 	})
 }
 
