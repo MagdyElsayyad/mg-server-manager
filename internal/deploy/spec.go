@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,6 +35,12 @@ type Spec struct {
 	User       string   `json:"user,omitempty"`
 	// PausePeaks asks the server to record no usage peaks while this deploy runs.
 	PausePeaks bool `json:"pausePeaks,omitempty"`
+	// CheckUp makes the deploy fail unless the app's containers come up within this many
+	// seconds after the command. 0, or a server too old to know it: no check.
+	CheckUp int `json:"checkUp,omitempty"`
+	// CheckSkip lists folders inside Dir that hold other checkouts: the check leaves
+	// their containers out.
+	CheckSkip []string `json:"checkSkip,omitempty"`
 }
 
 // EnvVar is an environment variable of the deploy command.
@@ -107,6 +114,9 @@ type Run struct {
 	Message  string    `json:"message,omitempty"`
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
+	// CheckUp is the wait for the app to come up that the server was given and will
+	// check. 0 from a server too old to check: the core can tell it did not.
+	CheckUp int `json:"checkUp,omitempty"`
 }
 
 // Finished reports whether a state is final.
@@ -200,7 +210,10 @@ func (s *Spec) Check() error {
 	if s.TimeoutMin < 1 || s.TimeoutMin > MaxTimeout {
 		s.TimeoutMin = DefaultTimeout
 	}
-	return nil
+	if err := CheckUpLimit(s.CheckUp, s.TimeoutMin); err != nil {
+		return err
+	}
+	return checkSkipDirs(s.Dir, s.CheckSkip)
 }
 
 // runScript is the runner's entry point. It reads its settings from /mg-deploy/vars
@@ -285,8 +298,10 @@ if [ -f /mg-deploy/envvars ]; then
   say "Environment: $MG_ENV_NAMES"
 fi
 rm -f /mg-deploy/key /mg-deploy/basic /mg-deploy/env /mg-deploy/envvars
+if [ -f /mg-deploy/check.sh ]; then sh /mg-deploy/check.sh before; fi
 say "Running the deploy command"
 if command -v bash >/dev/null 2>&1; then bash -e /mg-deploy/command.sh; else sh -e /mg-deploy/command.sh; fi
+if [ -f /mg-deploy/check.sh ]; then sh /mg-deploy/check.sh "$MG_CHECK_UP"; fi
 say "Deploy finished"
 `
 
@@ -303,9 +318,12 @@ func (s *Spec) Files() ([]byte, error) {
 	if s.Auth == "token" {
 		vars["MG_TOKEN_PREFIX"] = r.httpPrefix()
 	}
+	if s.CheckUp > 0 {
+		vars["MG_CHECK_UP"] = strconv.Itoa(s.CheckUp)
+	}
 	var v strings.Builder
 	for _, k := range []string{"MG_APP", "MG_TARGET", "MG_NAME", "MG_SERVER", "MG_REPO", "MG_BRANCH", "MG_COMMIT", "MG_AUTH",
-		"MG_DIR", "MG_TRIGGER", "MG_TOKEN_PREFIX"} {
+		"MG_DIR", "MG_TRIGGER", "MG_TOKEN_PREFIX", "MG_CHECK_UP"} {
 		fmt.Fprintf(&v, "%s=%s\nexport %s\n", k, shellQuote(vars[k]), k)
 	}
 	type file struct {
@@ -318,6 +336,12 @@ func (s *Spec) Files() ([]byte, error) {
 		{"vars", 0o600, v.String()},
 		{"command.sh", 0o644, strings.ReplaceAll(s.Command, "\r\n", "\n") + "\n"},
 		{"known_hosts", 0o644, KnownHostsFile(s.KnownHosts)},
+	}
+	if s.CheckUp > 0 {
+		files = append(files, file{"check.sh", 0o644, checkScript})
+		if len(s.CheckSkip) > 0 {
+			files = append(files, file{"check-skip", 0o644, strings.Join(s.CheckSkip, "\n") + "\n"})
+		}
 	}
 	switch s.Auth {
 	case "key":

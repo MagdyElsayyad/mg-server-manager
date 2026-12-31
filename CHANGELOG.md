@@ -2,6 +2,33 @@
 
 Generated from the git history; do not edit by hand.
 
+## 2026-12-31
+
+### Added
+
+- Add viewing, editing and redeploying compose files (#39) ([a92b12d](https://github.com/MagdyElsayyad/mg-server-manager/commit/a92b12d))
+- Add image update checks to the Containers page (#37) ([dfcc00d](https://github.com/MagdyElsayyad/mg-server-manager/commit/dfcc00d))
+- Add uptime checks: the core opens your sites every minute and says when one is down (#36) ([eae5753](https://github.com/MagdyElsayyad/mg-server-manager/commit/eae5753))
+- Add an activity log: who did what in the panel, and when (#34) ([73407d1](https://github.com/MagdyElsayyad/mg-server-manager/commit/73407d1))
+- Add two-factor sign-in (TOTP) with recovery codes (#35) ([9a6d6a0](https://github.com/MagdyElsayyad/mg-server-manager/commit/9a6d6a0))
+- Add alerts for apps that crash and come back (containers and PM2) (#32) ([6e6d40a](https://github.com/MagdyElsayyad/mg-server-manager/commit/6e6d40a))
+- Add a tip and an optional alert for containers whose memory keeps growing (#38) ([463d625](https://github.com/MagdyElsayyad/mg-server-manager/commit/463d625))
+- Add a text filter to the log window (#30) ([e19b1fb](https://github.com/MagdyElsayyad/mg-server-manager/commit/e19b1fb))
+- Add Telegram and ntfy alerts (#31) ([c5edbff](https://github.com/MagdyElsayyad/mg-server-manager/commit/c5edbff))
+- Add a skill and a sandboxed script to review pull requests ([5680a13](https://github.com/MagdyElsayyad/mg-server-manager/commit/5680a13))
+
+### Fixed
+
+- Fix alerts that were lost, repeated or wrongly resolved (#28) ([2432621](https://github.com/MagdyElsayyad/mg-server-manager/commit/2432621))
+- Fix a deploy test that failed at random ([fa22815](https://github.com/MagdyElsayyad/mg-server-manager/commit/fa22815))
+
+### Changed
+
+- Keep image checks from private token addresses and from a timed-out check (#45) ([a4b29da](https://github.com/MagdyElsayyad/mg-server-manager/commit/a4b29da))
+- Check that an app came up after a deploy, and name roll backs (#33) ([48b0f37](https://github.com/MagdyElsayyad/mg-server-manager/commit/48b0f37))
+- Explain the certificate alert threshold against the new renewal window (#44) ([7483ae2](https://github.com/MagdyElsayyad/mg-server-manager/commit/7483ae2))
+- Renew certificates in the last third of their lifetime, with P-384 keys (#29) ([d075df5](https://github.com/MagdyElsayyad/mg-server-manager/commit/d075df5))
+
 ## 2026-12-30
 
 ### Added

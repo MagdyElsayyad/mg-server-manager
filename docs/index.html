@@ -409,7 +409,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
       <h2>Alerts</h2>
-      <p>By webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, expiring certificates.</p>
+      <p>By webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, containers and PM2 apps that keep crashing and coming back, container memory that keeps growing, expiring certificates.</p>
     </div>
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H12a4 4 0 0 1 4 4v-.5"/></svg></div>
@@ -666,7 +666,7 @@ cd /opt/mg-server-gate &amp;&amp; sudo docker compose up -d</pre></div>
 <section class="doc" id="agents">
   <h2>Add more servers (agents)<a class="anchor" href="#agents">#</a></h2>
   <p>One gate, the <b>core</b>, can control any number of other servers. Each runs <b>mg-server-gate-agent</b>, a small container with no UI and no sign-in. From the core you get everything you have on its own server: metrics, containers, logs, Docker clean-up, nginx, domains with Let's Encrypt, and alerts. Switch servers with the <span class="ui">Server</span> menu at the top of the sidebar; the <span class="ui">Servers</span> page lists them all with CPU, memory, disk and online state.</p>
-  <p>Alerts are set once, on the core's <span class="ui">Alerts</span> page, and cover every server. The core gives each agent its thresholds, collects what each finds, and sends alerts through its own webhook and email, naming the server. It also alerts when an agent stops answering for longer than “For (minutes)”, and again when it answers. An agent's own Alerts page shows its alerts and limits, read-only.</p>
+  <p>Alerts are set once, on the core's <span class="ui">Alerts</span> page, and cover every server. The core gives each agent its thresholds, collects what each finds, and sends alerts through its own webhook, Telegram, ntfy and email, naming the server. It also alerts when an agent stops answering for longer than “For (minutes)”, and again when it answers. An agent's own Alerts page shows its alerts and limits, read-only.</p>
 <pre class="diagram">your browser ──► core (mg-server-gate) ──mutual TLS──► agent :&lt;port&gt;  (server 2)
                                         └─mutual TLS──► agent :&lt;port&gt;  (server 3)</pre>
   <p>The core connects to the agent, never the other way round. The agent's port answers only the core, behind three locks:</p>
@@ -829,7 +829,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <p>Every container, grouped by compose project, with state and health, CPU, memory, ports and the domains that point at it. Filter by name or image, or show only running or stopped ones.</p>
   <ul>
     <li><span class="ui">Start</span>, <span class="ui">Stop</span>, <span class="ui">Restart</span>. Stopping or restarting a container that serves domains asks first and names them.</li>
-    <li><span class="ui">Logs</span>: the last 200, 1000 or 5000 lines, followed live, with or without timestamps.</li>
+    <li><span class="ui">Logs</span>: the last 200, 1000 or 5000 lines, followed live, with or without timestamps. <span class="ui">Filter lines</span> shows only the lines with a text, in any case, and highlights it; <kbd>Esc</kbd> clears it.</li>
     <li><span class="ui">Details</span>: created and started times, restart policy and count, health, networks and IPs, exposed ports, mounts, its CPU and memory over 1 or 24 hours, and its <b>Peak usage</b>: the highest CPU, memory and network moments in the last hour, 6 hours, 24 hours or 7 days. <span class="ui">Clear peaks</span> there starts that container over; the one at the top of the page does it for every container on the server.</li>
     <li><span class="ui">Remove</span> on a stopped container deletes it and keeps its volumes and image. The gate, its agent and its nginx can't be stopped or removed from here.</li>
   </ul>
@@ -842,8 +842,9 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li>Swap is 80% full or more. This is only a tip until programs wait for memory. A server without swap gets a tip once 80% of its memory is in use.</li>
     <li>Restarting a container or PM2 app would free a lot of swap, or a container is at 85% of its memory limit or more.</li>
     <li>Containers have no memory limit, or Linux has stopped programs for lack of memory since the server started.</li>
+    <li>A container's memory keeps growing: its lowest point of each hour rose steadily for more than a day, by at least 20% and 100 MB from one day to the same time the next. The tip says how fast, and when it reaches its limit if it has one. It needs about 32 hours after the container starts, leaves out file cache, and can't tell a leak from a cache that is still filling up. PM2 apps and services are not covered.</li>
   </ul>
-  <p>The table below lists containers, PM2 apps, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>; no history is kept.</p>
+  <p>The table below lists containers, PM2 apps, systemd services, login sessions and other programs, largest first, counting both what is in memory and what was moved to swap. Open a row to see its processes with their command lines and PIDs, the 25 largest at most. The page reads the server again every 30 seconds while it is open, or when you press <span class="ui">Refresh</span>. The only history kept is each container's lowest memory of every hour, for a week, for the tip above.</p>
   <ul>
     <li><b>Lower than on Containers.</b> This page counts what each program holds for itself. <span class="ui">Containers</span> also counts files a container has read recently, so its numbers are usually higher.</li>
     <li><b>Programs that fork workers</b>, such as PHP-FPM or Gunicorn, can show more than they really use, because memory the workers still share is counted once for each of them.</li>
@@ -893,14 +894,14 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><span class="ui">Test config</span> runs <code>nginx -t</code> and shows the output.</li>
     <li><span class="ui">Re-apply and reload</span> writes every gate vhost again and reloads nginx.</li>
     <li><span class="ui">Load full config</span> shows <code>nginx -T</code>, every file nginx uses, with a line filter that keeps each file's name.</li>
-    <li><span class="ui">Open nginx logs</span>: access and error logs, followed live.</li>
+    <li><span class="ui">Open nginx logs</span>: access and error logs, followed live, with the same line filter.</li>
   </ul>
 
   <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>
-  <p>What is firing now, and recent events (fired and resolved), kept until the gate restarts. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
+  <p>What is firing now, and recent events (fired and resolved). The last 500 are kept, also after a restart; on the core they come from all servers. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
   <div class="cards">
-    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
-    <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint) and email over SMTP, to one or more addresses. <span class="ui">Send test alert</span> tries both. Failed and automatic app deploys go the same way.</p></div>
+    <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count), or a container or PM2 app that restarts 5 times in 10 minutes (Resolved after 15 minutes without a restart); a container whose memory keeps growing (off by default, the same check as the tip on the Memory page); a certificate expiring within some days (it renews when a third of its lifetime is left, 30 days of 90 or 15 of 45, so keep this lower to hear only of failed renewals); a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
+    <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint), a Telegram chat, an ntfy topic, and email over SMTP to one or more addresses. <span class="ui">Send test alert</span> tries every one you saved and names those that fail. Failed and automatic app deploys go the same way.</p></div>
   </div>
 </section>
 
@@ -996,7 +997,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><b>Not the host shell.</b> Your command runs inside that container: use the docker CLI, not <code>systemctl</code> or host packages.</li>
     <li><b>Pinned host keys.</b> An SSH git server's host key is pinned on first contact; GitHub's and GitLab's published keys are built in.</li>
     <li><b>One at a time per folder.</b> Two folders of one app on one server deploy side by side. A push during a deploy runs right after it, and only the newest waits. <span class="ui">Cancel</span> stops a running deploy; the <b>time limit</b> stops one that hangs.</li>
-    <li><b>History &amp; rollback.</b> The last 10 deploys in each folder, with logs. <span class="ui">Deploy again</span> on an older commit is a rollback.</li>
+    <li><b>History &amp; rollback.</b> The last 10 deploys in each folder, with logs. <span class="ui">Roll back</span> on an earlier version checks it out and runs the deploy command again.</li>
     <li><b>Alerts.</b> Failed deploys, automatic deploys, and the first success after a failure go through the alert webhook and email. When one server holds the app in two folders, the message names the folder.</li>
     <li><b>Deleting an app</b> stops deploying it and clears its history. Its containers and folders stay on the servers.</li>
     <li><b>Duplicate</b> copies the repository, sign-in and shared variables, not the servers: add those to the copy in other folders.</li>
@@ -1113,7 +1114,7 @@ sudo docker compose up -d</pre></div>
     <p>The gate holds the Docker socket, so <b>anyone who can sign in is effectively root on the server</b>. With agents, that means root on every linked server too, so the core's password and allowlist protect them all. It is built around that.</p>
   </div>
   <div class="cards">
-    <div class="card"><h3>Sign-in</h3><p>Username and password from <code>.env</code> (at least 12 characters). Only a bcrypt hash is stored, re-applied at every start. No second factor: use a long random password. <code>setup</code> makes <code>.env</code> mode 600.</p></div>
+    <div class="card"><h3>Sign-in</h3><p>Username and password from <code>.env</code> (at least 12 characters). Only a bcrypt hash is stored, re-applied at every start. Optional two-factor codes from an authenticator app, with recovery codes; use a long random password either way. <code>setup</code> makes <code>.env</code> mode 600.</p></div>
     <div class="card"><h3>IP allowlist first</h3><p>Checked before anything else. Only <code>/healthz</code>, the ACME path and <code>/hooks/&lt;app id&gt;</code> are open. Webhooks need the app's HMAC signature (or GitLab token), can only deploy that app's branch, and deploy its tip as the git host reports it, so a delivery sent again can't roll an app back.</p></div>
     <div class="card"><h3>Secrets at rest</h3><p>Deploy keys, access tokens, each app server's <code>.env</code> contents and variables (secret ones included) live in the core's <code>state.json</code> (mode 600). Secret values are never sent back to the browser. Back it up and keep it private.</p></div>
     <div class="card"><h3>Rate limits &amp; sessions</h3><p>8 failed sign-ins per IP per 15 minutes. The IP is the connection's own unless it comes from the gate's nginx, so <code>X-Forwarded-For</code> can't fake it. Sessions live in memory for 12 hours; a restart signs everyone out.</p></div>
@@ -1121,7 +1122,7 @@ sudo docker compose up -d</pre></div>
     <div class="card"><h3>Input checking</h3><p>Domains, container names, IPs and ports match strict patterns before reaching nginx. “Extra nginx directives” is the one free-form field: it may hold blocks of its own but can't close the <code>location</code> it is in or leave a quote open, and <code>nginx -t</code> still checks it.</p></div>
     <div class="card"><h3>Localhost by default</h3><p>The port binds to <code>127.0.0.1</code>. <code>setup -port</code> exposes plain HTTP: use it only to get started, then switch to HTTPS and bind back.</p></div>
     <div class="card"><h3>Locked-down container</h3><p>Read-only filesystem, no Linux capabilities, and <code>no-new-privileges</code>.</p></div>
-    <div class="card"><h3>PM2 helper</h3><p>To ask a host's PM2 something, the gate starts a short-lived container that runs as PM2's user, with only that user's PM2 folder mounted (read-only), no network and no capabilities. App environments never leave it: only names, IDs and states do.</p></div>
+    <div class="card"><h3>PM2 helper</h3><p>To ask a host's PM2 something (from the Memory page, or by itself at most once a minute for crash alerts), the gate starts a short-lived container that runs as PM2's user, with only that user's PM2 folder mounted (read-only), no network and no capabilities. App environments never leave it: only names, IDs and states do.</p></div>
   </div>
 </section>
 
@@ -1208,11 +1209,12 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
   <h2>Known limits<a class="anchor" href="#limits">#</a></h2>
   <ul>
     <li>The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with <code>-bind</code>).</li>
-    <li>One admin account, password only (no two-factor).</li>
+    <li>One admin account, with a password and optional two-factor codes (no passkeys).</li>
     <li>Certificates proven through DNS, wildcards included, work only with DNS at Cloudflare, one token per server, and no <code>_acme-challenge</code> delegated with a CNAME.</li>
-    <li>Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.</li>
+    <li>Compose files are edited from the gate only for projects with a single file outside a git checkout, and projects are neither created nor taken down.</li>
     <li>App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).</li>
-    <li>Alert history is kept in memory and clears on restart. Metric history survives restarts.</li>
+    <li>Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.</li>
+    <li>Crash alerts count restarts in memory: after the gate or an agent restarts, counting starts over (an open alert stays open). A PM2 app that is broken from its first start is not reported, and for PM2 the restarts you ask for count too.</li>
   </ul>
 </section>
 

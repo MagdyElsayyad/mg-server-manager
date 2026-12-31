@@ -38,11 +38,23 @@ func (s *Server) routes(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/apps/{id}/targets/{target}", s.authed(s.putAppTarget))
 	m.HandleFunc("DELETE /api/apps/{id}/targets/{target}", s.authed(s.deleteAppTarget))
 	m.HandleFunc("POST /hooks/{id}", s.postHook)
+	// uptime checks of domains and other addresses
+	m.HandleFunc("GET /api/uptime", s.authed(s.getUptime))
+	m.HandleFunc("GET /api/uptime/names", s.authed(s.getUptimeNames))
+	m.HandleFunc("POST /api/uptime/watch", s.authed(s.postUptimeWatch))
+	m.HandleFunc("POST /api/uptime/checks", s.authed(s.postUptimeCheck))
+	m.HandleFunc("PUT /api/uptime/checks/{id}", s.authed(s.putUptimeCheck))
+	m.HandleFunc("DELETE /api/uptime/checks/{id}", s.authed(s.deleteUptimeCheck))
 
 	// the gate itself
 	m.HandleFunc("GET /api/security", s.authed(s.getSecurity))
 	m.HandleFunc("PUT /api/security/allowlist", s.authed(s.putAllowlist))
 	m.HandleFunc("PUT /api/security/cloudflare", s.authed(s.putCloudflare))
+	m.HandleFunc("POST /api/2fa/setup", s.authed(s.postTwoFactorSetup))
+	m.HandleFunc("POST /api/2fa/enable", s.authed(s.postTwoFactorEnable))
+	m.HandleFunc("POST /api/2fa/recovery-codes", s.authed(s.postTwoFactorCodes))
+	m.HandleFunc("POST /api/2fa/disable", s.authed(s.postTwoFactorDisable))
 	m.HandleFunc("POST /api/backup", s.authed(s.postBackup))
 	m.HandleFunc("POST /api/restore", s.authed(s.postRestore))
+	m.HandleFunc("GET /api/activity", s.authed(s.getActivity))
 }

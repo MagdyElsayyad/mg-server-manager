@@ -1,12 +1,16 @@
 import { h, icon } from "./dom.js";
 import { dnsProof } from "./wildcard.js";
 import { createChart } from "./chart.js";
+import { imageUpdates } from "./images.js";
 import {
   api, node, nodeOf, nodePath, href, current, ApiError, bytes, rate, pct, duration, ago, daysLeft, toast, fail, busy, confirmDialog, drawer, badge,
-  empty, field, check, meter, poll, streamInto,
+  empty, field, check, meter, poll,
 } from "./lib.js";
 import { peaksCard, containerPeaks, clearContainerPeaks } from "./peaks.js";
+import { twoFactorCard, codeField } from "./twofactor.js";
 import { serverApps } from "./apps.js";
+import { logView } from "./logfilter.js";
+import { composeButton } from "./compose.js";
 
 const RANGES = [["1h", "1 hour"], ["6h", "6 hours"], ["24h", "24 hours"], ["168h", "7 days"]];
 
@@ -119,10 +123,12 @@ export function containers(root) {
   const countEl = h("span", { class: "sub" });
   const search = h("input", { type: "search", placeholder: "Filter by name or image", "aria-label": "Filter containers", oninput: e => { q = e.target.value.toLowerCase(); render(); } });
   search.style.width = "240px";
+  const images = imageUpdates();
 
   root.append(h("div", { class: "page" },
     pageHead("Containers", null, search, segmented([["all", "All"], ["running", "Running"], ["stopped", "Stopped"]], filter, v => { filter = v; render(); }),
       h("button", { type: "button", class: "ghost sm", title: "Clear the recorded peaks of every container on this server", onclick: e => clearContainerPeaks(e.currentTarget) }, "Clear peaks")),
+    images.el,
     countEl,
     h("div", { class: "card table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Container"), h("th", {}, "State"), h("th", { class: "num" }, "CPU"),
@@ -147,7 +153,7 @@ export function containers(root) {
     let group = null;
     for (const c of rows) {
       const g = c.project || "Standalone";
-      if (g !== group) { group = g; out.push(h("tr", { class: "group" }, h("td", { colspan: "7" }, g))); }
+      if (g !== group) { group = g; out.push(h("tr", { class: "group" }, h("td", { colspan: "7" }, g, c.project ? [" ", composeButton(g)] : null))); }
       out.push(row(c));
     }
     body.replaceChildren(...out);
@@ -159,7 +165,7 @@ export function containers(root) {
     const ports = c.ports.filter(p => p.Type === "tcp").map(p => h("span", { class: "chip" }, p.PublicPort ? `${p.PublicPort}→${p.PrivatePort}` : String(p.PrivatePort)));
     return h("tr", {},
       h("td", {}, h("div", { class: "cell-main" }, c.name, c.self ? h("span", { class: "muted" }, current.id === "local" ? " · this gate" : " · the agent") : null, c.nginx ? h("span", { class: "muted" }, current.id === "local" ? " · gate's nginx" : " · agent's nginx") : null),
-        h("div", { class: "cell-sub" }, c.image)),
+        h("div", { class: "cell-sub" }, c.image, images.mark(c))),
       h("td", {}, ctrState(c), h("div", { class: "cell-sub" }, c.status)),
       h("td", { class: "num" }, c.cpu != null ? pct(c.cpu) : "–"),
       h("td", { class: "num" }, c.mem ? bytes(c.mem) : "–"),
@@ -198,22 +204,16 @@ export function containers(root) {
 }
 
 export function showLogs(path, name) {
-  const pre = h("pre", { class: "out logs", tabindex: "0", "aria-label": `Logs for ${name}` });
+  const log = logView(`Logs for ${name}`);
   const tail = h("select", { "aria-label": "Lines" }, ["200", "1000", "5000"].map(v => h("option", { value: v }, `Last ${v} lines`)));
   const follow = h("input", { type: "checkbox", checked: true });
   const ts = h("input", { type: "checkbox" });
   tail.style.width = "auto";
-  let ctrl = null;
-  const d = drawer(`Logs · ${name}`, h("div", { class: "row" }, tail, check("Follow", follow), check("Timestamps", ts)), pre);
-  const start = async () => {
-    ctrl?.abort();
-    ctrl = new AbortController();
-    pre.textContent = "";
-    const q = `?tail=${tail.value}&follow=${follow.checked ? 1 : 0}&timestamps=${ts.checked ? 1 : 0}`;
-    try { await streamInto(pre, nodePath(path) + q, ctrl.signal); } catch (e) { if (e.name !== "AbortError") pre.textContent = e.message; }
-  };
+  const d = drawer(`Logs · ${name}`, h("div", { class: "row" }, tail, check("Follow", follow), check("Timestamps", ts), log.search, log.count), log.err, log.pre);
+  const start = () =>
+    log.load(nodePath(path) + `?tail=${tail.value}&follow=${follow.checked ? 1 : 0}&timestamps=${ts.checked ? 1 : 0}`, Number(tail.value));
   [tail, follow, ts].forEach(x => x.addEventListener("change", start));
-  d.onClose(() => ctrl?.abort());
+  d.onClose(log.close);
   start();
 }
 
@@ -760,9 +760,22 @@ function nginxSetupSteps(s, recheck) {
 export function alerts(root, app) {
   const firingBox = h("div", {});
   const eventsBox = h("div", {});
+  const eventsSub = h("span", { class: "sub" });
+  firingBox.style.overflowWrap = eventsBox.style.overflowWrap = "anywhere"; // the name of a swarm task is wider than a phone
+  let events = [], shown = 50;
+  const moreBtn = h("button", { type: "button", hidden: true, onclick: () => { shown += 50; showEvents(); } });
   const formBox = h("div", {});
   root.append(h("div", { class: "page" }, pageHead("Alerts", null), firingBox,
-    h("div", { class: "grid grid-2" }, h("div", { class: "card" }, formBox), h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Recent events"), h("span", { class: "sub" }, "kept until the gate restarts")), eventsBox))));
+    h("div", { class: "grid grid-2" }, h("div", { class: "card" }, formBox), h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Recent events"), eventsSub), h("div", { class: "stack" }, eventsBox, h("div", { class: "row" }, moreBtn))))));
+
+  // The newest events first. The core's list has those of its agents too, with the server's name.
+  function showEvents() {
+    eventsBox.replaceChildren(events.length
+      ? h("div", { class: "stack" }, events.slice(0, shown).map(e => h("div", {}, h("div", { class: "row" }, e.state === "firing" ? badge("critical", "Fired") : badge("good", "Resolved"), e.server ? h("strong", { class: "small" }, e.server) : null, h("span", { class: "muted small" }, new Date(e.t).toLocaleString())), h("div", { class: "small" }, e.message))))
+      : empty("No events yet", "Alerts that fire or resolve show up here."));
+    moreBtn.hidden = events.length <= shown;
+    moreBtn.textContent = `Show more (${events.length - shown} older)`;
+  }
 
   let built = false;
   async function load() {
@@ -772,9 +785,10 @@ export function alerts(root, app) {
       ? h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Active now")),
         h("div", { class: "stack" }, a.firing.map(f => h("div", { class: "row" }, badge("critical", "Firing"), h("span", {}, f.message), h("span", { class: "muted" }, `since ${ago(f.since)}`)))))
       : h("div", { class: "callout" }, h("p", {}, "Nothing is wrong right now.")));
-    eventsBox.replaceChildren(a.events.length
-      ? h("div", { class: "stack" }, a.events.map(e => h("div", {}, h("div", { class: "row" }, e.state === "firing" ? badge("critical", "Fired") : badge("good", "Resolved"), h("span", { class: "muted small" }, new Date(e.t).toLocaleString())), h("div", { class: "small" }, e.message))))
-      : empty("No events yet", "Alerts that fire or resolve show up here."));
+    events = a.events;
+    // An agent from before the history was saved does not send eventsKept.
+    eventsSub.textContent = a.eventsKept ? `${current.id === "local" ? "from all servers, " : ""}the last ${a.eventsKept} are kept, also after a restart` : "kept until the agent restarts";
+    showEvents();
     if (!built) { built = true; current.id === "local" ? buildForm(a.settings) : showManaged(a.settings); }
   }
 
@@ -783,9 +797,10 @@ export function alerts(root, app) {
     const lim = (v, unit = "%") => v > 0 ? `${v}${unit}` : "Off";
     formBox.replaceChildren(h("div", { class: "form" },
       h("div", { class: "card-head" }, h("h2", {}, "When to alert")),
-      h("p", {}, "The core watches this server and sends its alerts through the core's webhook and email. It also tells you when this server stops answering."),
+      h("p", {}, "The core watches this server and sends its alerts through the core's webhook, Telegram, ntfy or email. It also tells you when this server stops answering."),
       h("div", { class: "stack small" },
         h("div", {}, `CPU above ${lim(s.cpuPct)}, memory above ${lim(s.memPct)}, disk above ${lim(s.diskPct)}, for ${s.forMinutes} min`),
+        h("div", {}, `Container memory that keeps growing: ${s.memGrowth ? "on" : "off. If it is on in the core, update this agent."}`),
         h("div", {}, `Containers: ${s.containerDown ? "on" : "off"} · Certificates: ${s.certDays > 0 ? `within ${s.certDays} days` : "off"}`)),
       h("div", { class: "form-actions" }, h("a", { class: "btn", href: "#/local/alerts" }, "Change on the core"))));
   }
@@ -796,6 +811,7 @@ export function alerts(root, app) {
       cpuPct: num(s.cpuPct, 0, 100), memPct: num(s.memPct, 0, 100), diskPct: num(s.diskPct, 0, 100),
       forMinutes: num(s.forMinutes, 1, 60), certDays: num(s.certDays, 0, 60), cooldownMin: num(s.cooldownMin, 0, 1440),
       containerDown: h("input", { type: "checkbox", checked: s.containerDown }),
+      memGrowth: h("input", { type: "checkbox", checked: s.memGrowth }),
       webhookURL: h("input", { type: "url", value: s.webhookURL, placeholder: "https://hooks.slack.com/… or a Discord webhook" }),
       smtpHost: h("input", { type: "text", value: s.smtpHost, placeholder: "smtp.example.com" }),
       smtpPort: num(s.smtpPort || 587, 1, 65535),
@@ -803,30 +819,60 @@ export function alerts(root, app) {
       smtpPass: h("input", { type: "password", placeholder: s.smtpHasPass ? "Saved. Type to replace" : "", autocomplete: "new-password" }),
       smtpFrom: h("input", { type: "text", value: s.smtpFrom, placeholder: "alerts@example.com" }),
       smtpTo: h("input", { type: "text", value: s.smtpTo, placeholder: "you@example.com, team@example.com" }),
+      telegramToken: h("input", { type: "password", autocomplete: "new-password" }),
+      telegramChat: h("input", { type: "text", value: s.telegramChat || "", placeholder: "123456789, -100… or @channel", autocomplete: "off" }),
+      ntfyURL: h("input", { type: "url", value: s.ntfyURL || "", placeholder: "https://ntfy.sh/your-topic" }),
+      ntfyToken: h("input", { type: "password", autocomplete: "new-password" }),
+      ntfyForget: h("input", { type: "checkbox" }),
     };
+    // A saved token never comes back to the browser: its field only says there is one.
+    const forget = check("Forget the saved token", f.ntfyForget, "For a topic that needs no token, or a new server without one.");
+    const showTokens = r => {
+      f.telegramToken.value = f.ntfyToken.value = "";
+      f.telegramToken.placeholder = r.telegramHasToken ? "Saved. Type to replace" : "123456789:ABC…";
+      f.ntfyToken.placeholder = r.ntfyHasToken ? "Saved. Type to replace" : "tk_…";
+      f.ntfyForget.checked = false;
+      forget.hidden = !r.ntfyHasToken;
+    };
+    showTokens(s);
+    const err = h("div", { class: "error-text", role: "alert" });
+    // The form is long: Enter in a field at its top can leave the message out of view.
+    const problem = ex => { err.textContent = ex.message; err.scrollIntoView({ block: "nearest" }); };
     const save = h("button", { class: "primary", type: "submit" }, "Save alert settings");
     const test = h("button", { type: "button", onclick: e => busy(e.currentTarget, async () => {
-      try { await node.post("/alerts/test"); toast("Test alert sent"); } catch (ex) { fail(ex); }
+      err.textContent = "";
+      try { const r = await node.post("/alerts/test"); toast(`Test alert sent: ${r.channels.join(", ")}`); } catch (ex) { problem(ex); }
     }) }, "Send test alert");
     const form = h("form", { class: "form" },
       h("div", { class: "card-head" }, h("h2", {}, "When to alert")),
       h("p", { class: "muted small" }, "These apply to every server. The core sends the alerts for all of them, and tells you when one stops answering."),
       h("div", { class: "grid grid-4" }, field("CPU above (%)", f.cpuPct), field("Memory above (%)", f.memPct), field("Disk above (%)", f.diskPct), field("For (minutes)", f.forMinutes)),
-      check("A container crashes, restart-loops or turns unhealthy", f.containerDown, "Containers you stop from the gate don't count."),
+      check("A container crashes, restart-loops or turns unhealthy, or a PM2 app keeps crashing", f.containerDown, "Restarting 5 times in 10 minutes counts as a loop. Containers you stop from the gate don't count."),
       h("div", { class: "grid grid-4" }, field("Certificate expires within (days)", f.certDays), field("Repeat at most every (minutes)", f.cooldownMin)),
-      h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off."),
+      check("A container's memory keeps growing", f.memGrowth, "It rose steadily for more than a day, by at least 20% and 100 MB a day."),
+      h("p", { class: "muted small" }, "Set a threshold to 0 to turn it off. Certificates renew when a third of their lifetime is left (30 days of 90, 15 of 45), so a certificate threshold below that alerts only when renewal fails."),
       h("fieldset", {}, h("legend", {}, "Webhook"), field("URL", f.webhookURL, "Slack, Discord, Mattermost or any JSON endpoint")),
+      h("fieldset", {}, h("legend", {}, "Telegram"),
+        h("ol", { class: "muted small" },
+          h("li", {}, "In Telegram, send /newbot to @BotFather. It gives you the bot token."),
+          h("li", {}, "Open a chat with your new bot and send it /start. For a group, add the bot and send /start there. For a channel, make the bot an admin."),
+          h("li", {}, "Open https://api.telegram.org/", h("wbr"), "bot<token>/getUpdates in your browser. The chat ID is the number after \"chat\":{\"id\": with its minus sign, if it has one. A public channel can use its @name.")),
+        h("div", { class: "grid grid-2" }, field("Bot token", f.telegramToken), field("Chat ID", f.telegramChat, "empty it to turn Telegram off and drop its token"))),
+      h("fieldset", {}, h("legend", {}, "ntfy"),
+        field("Topic URL", f.ntfyURL, "on ntfy.sh, anyone who knows the topic can read it: choose a name nobody can guess"),
+        field("Access token", f.ntfyToken, "only if the topic needs one. It is sent only over https://, or over http:// to a local IP address"), forget),
       h("fieldset", {}, h("legend", {}, "Email"),
         h("div", { class: "form-row" }, field("SMTP host", f.smtpHost), field("Port", f.smtpPort)),
         h("div", { class: "grid grid-2" }, field("Username", f.smtpUser), field("Password", f.smtpPass)),
         h("div", { class: "grid grid-2" }, field("From", f.smtpFrom), field("Send to", f.smtpTo))),
-      h("div", { class: "form-actions" }, test, save));
+      err, h("div", { class: "form-actions" }, test, save));
     form.addEventListener("submit", async e => {
       e.preventDefault();
+      err.textContent = "";
       const body = {};
       for (const [k, el] of Object.entries(f)) body[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
       await busy(save, async () => {
-        try { await node.put("/alerts/settings", body); toast("Alert settings saved"); f.smtpPass.value = ""; } catch (ex) { fail(ex); }
+        try { const r = await node.put("/alerts/settings", body); toast("Alert settings saved"); f.smtpPass.value = ""; showTokens(r); } catch (ex) { problem(ex); }
       });
     });
     formBox.replaceChildren(form);
@@ -844,6 +890,7 @@ const MIN_PASSPHRASE = 12;
 function backupForm() {
   // Download: the admin's password again, and a passphrase the file is encrypted with.
   const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const code = codeField();
   const pass = h("input", { type: "password", autocomplete: "new-password", minlength: String(MIN_PASSPHRASE), required: true });
   const pass2 = h("input", { type: "password", autocomplete: "new-password", required: true });
   const dlErr = h("div", { class: "error-text", role: "alert" });
@@ -851,6 +898,7 @@ function backupForm() {
   const dlNote = h("div", { class: "small", role: "status" });
   const dlForm = h("form", { class: "form" },
     field("Your password", pw, "The admin password, asked again because the file holds every secret"),
+    code.el,
     field("Passphrase for the file", pass, `At least ${MIN_PASSPHRASE} characters. Without it the backup cannot be restored: keep it apart from the file.`),
     field("Passphrase again", pass2),
     dlErr, h("div", { class: "row" }, dlBtn), dlNote);
@@ -861,13 +909,14 @@ function backupForm() {
     if (pass.value !== pass2.value) { dlErr.textContent = "The two passphrases differ."; pass2.focus(); return; }
     busy(dlBtn, async () => {
       try {
-        const r = await api.post("/api/backup", { password: pw.value, passphrase: pass.value });
+        const r = await api.post("/api/backup", { password: pw.value, passphrase: pass.value, code: code.value });
         const blob = new Blob([JSON.stringify(r.file, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = h("a", { href: url, download: r.name || "mg-server-gate-backup.json" });
         document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         pw.value = pass.value = pass2.value = "";
+        code.clear();
         if (r.missing?.length) {
           dlNote.replaceChildren(h("div", { class: "callout warning" },
             h("p", {}, "Saved, but the domains of these servers are not in it because they could not be reached:"),
@@ -875,7 +924,7 @@ function backupForm() {
         } else toast("Backup downloaded");
       } catch (ex) {
         dlErr.textContent = ex.message;
-        if (ex.status === 403) pw.focus();
+        if (!code.asked(ex) && ex.status === 403) pw.focus();
       }
     });
   });
@@ -942,6 +991,7 @@ export function settings(root, app) {
   root.append(h("div", { class: "page" }, pageHead("Settings", app.user),
     h("div", { class: "card" }, h("div", { class: "form" }, h("h2", {}, "Password"),
       h("p", { class: "muted" }, "The admin password comes from GATE_ADMIN_PASSWORD in the gate's .env file. To change it, edit .env on the server and run: docker compose up -d"))),
+    twoFactorCard(),
     h("div", { class: "card" }, ipBox),
     h("div", { class: "card" }, backupForm())));
 

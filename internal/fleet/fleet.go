@@ -300,7 +300,7 @@ func (m *Manager) check(ctx context.Context, a store.Agent) {
 			if json.Unmarshal(ov, &o) == nil {
 				st.Hostname, st.Version = o.Host.Hostname, o.Gate.Version
 			}
-			m.pushAlerts(ctx, a)
+			m.pushAlerts(ctx, a, st.Version)
 		}
 	}
 	st.Paired = a.AgentFP != ""

@@ -26,7 +26,9 @@ type Node struct {
 	cfg     *config.Config
 	st      *store.Store
 	dc      *docker.Client
+	imgs    imgCheck
 	ng      *nginx.Manager
+	comp    composeState
 	col     *metrics.Collector
 	certs   *certs.Manager
 	al      *alerts.Manager
@@ -86,12 +88,18 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("POST /containers/{id}/memory-limit", s.postMemoryLimit)
 	m.HandleFunc("DELETE /containers/{id}", s.deleteContainer)
 	m.HandleFunc("GET /containers/{id}/logs", s.getLogs)
+	m.HandleFunc("GET /compose/{project}", s.composeRoute(s.getCompose))
+	m.HandleFunc("PUT /compose/{project}", s.composeRoute(s.putCompose))
+	m.HandleFunc("POST /compose/{project}/up", s.composeRoute(s.postComposeUp))
+	m.HandleFunc("GET /compose/jobs/{id}", s.composeRoute(s.getComposeJob))
 	m.HandleFunc("GET /docker/df", s.getDiskUsage)
 	m.HandleFunc("POST /docker/prune", s.postPrune)
 	m.HandleFunc("GET /docker/storage", s.getStorage)
 	m.HandleFunc("POST /docker/cleanup", s.postCleanup)
 	m.HandleFunc("GET /disk/folders", s.getFolders)
 	m.HandleFunc("GET /targets", s.getTargets)
+	m.HandleFunc("GET /images/updates", s.getImageUpdates)
+	m.HandleFunc("POST /images/check", s.postImageCheck)
 
 	// PM2 apps on the host
 	m.HandleFunc("GET /pm2", s.getPM2)

@@ -276,6 +276,11 @@ tr:last-child td { border-bottom: 0; }
 .actions button { white-space: nowrap; }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .chip { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border-radius: 4px; background: var(--raised); color: var(--text-2); }
+.activity td { vertical-align: top; }
+.activity td:nth-child(1), .activity td:nth-child(6) { white-space: nowrap; }
+.activity td:nth-child(2) { min-width: 220px; overflow-wrap: anywhere; }
+.activity td:nth-child(5) { min-width: 110px; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .activity td:nth-child(1) { white-space: normal; min-width: 86px; } }
 
 /* ---- apps list: the latest commit under the name, servers as status tags ------ */
 tr.app-row > td { vertical-align: top; padding-top: 14px; padding-bottom: 14px; }
@@ -329,6 +334,7 @@ pre.out {
   overflow: auto; max-height: 520px; white-space: pre-wrap; word-break: break-word; line-height: 1.5;
 }
 pre.logs { height: min(70vh, 720px); max-height: none; white-space: pre; word-break: normal; }
+pre.logs mark { background: var(--warning); color: #111; border-radius: 2px; }
 
 /* ---- drawer & modal ---------------------------------------------------------- */
 dialog { border: 0; padding: 0; color: var(--text); background: transparent; max-width: none; max-height: none; }
@@ -348,6 +354,14 @@ dialog.modal.wide .modal-foot { padding: 12px 20px; border-top: 1px solid var(--
 dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
 .form-row.where { grid-template-columns: minmax(160px, 1fr) 2fr; }
 @media (max-width: 560px) { .form-row.where { grid-template-columns: 1fr; } }
+.compose, .compose > * { min-width: 0; }
+.compose h3:focus { outline: none; }
+.compose-text { min-height: min(60vh, 640px); white-space: pre; overflow: auto; tab-size: 2; }
+.compose .form-actions { flex-wrap: wrap; }
+.compose pre.logs { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.diff .add { color: var(--good-text); }
+pre.diff .del { color: var(--critical-text); }
+pre.diff .gap { color: var(--text-2); }
 
 /* ---- one app's page ----------------------------------------------------------- */
 .back { color: var(--text-2); font-size: 13px; }
@@ -464,6 +478,26 @@ dialog.modal.wide .modal-foot .form-actions { padding-top: 0; }
 .loading { opacity: 0.55; transition: opacity 0.15s; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* uptime page: half hours of the last day, then the list as cards on a phone */
+.up-bar { display: block; width: 192px; height: 20px; }
+.up-bar rect { fill: var(--good); }
+.up-bar .bad { fill: var(--critical); }
+.up-bar .none { fill: var(--border-strong); }
+.up-name { overflow-wrap: anywhere; }
+.up-state { max-width: 340px; }
+.up-table td:first-child { min-width: 170px; }
+@media (max-width: 640px) {
+  .up-table, .up-table tbody { display: block; }
+  .up-table thead { display: none; }
+  .up-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .up-table tr:last-child { border-bottom: 0; }
+  .up-table td { padding: 0; border: 0; min-width: 0; }
+  .up-table td:first-child, .up-table .up-state, .up-table td:last-child { grid-column: 1 / -1; }
+  .up-table td:nth-child(4) { grid-column: 1 / -1; order: 1; }
+  .up-table td:last-child { order: 2; }
+  .up-table .actions { justify-content: flex-start; flex-wrap: wrap; }
+}
 
 /* ---- peak usage ------------------------------------------------------------------ */
 .peaks td.peak { min-width: 160px; vertical-align: top; }
