@@ -1,5 +1,6 @@
 import { h, icon } from "./dom.js";
 import { api, ago, toast, fail, busy, confirmDialog, drawer, badge, empty, field, check, poll, streamInto } from "./lib.js";
+import { rollsBack } from "./rollback.js";
 
 // ---- Apps: git repositories the gate deploys to servers ----------------------------
 //
@@ -226,11 +227,16 @@ function appList(root, app) {
 }
 
 // deployNow deploys a to targets (all of them when targets is null).
-async function deployNow(a, targets, done, commit) {
+// back makes it a roll back: the dialog says what that does not bring back.
+async function deployNow(a, targets, done, commit, back = false) {
   const list = targets || a.targets;
   const where = list.map(t => `${t.name} (${t.dir})`).join(", ");
   const inTurn = !a.parallel && new Set(list.map(t => t.server)).size < list.length;
-  if (!await confirmDialog({ title: commit ? `Deploy ${short(commit)} of ${a.name}?` : `Deploy ${a.name}?`, confirm: "Deploy",
+  if (back) {
+    const auto = a.autoDeploy && list.some(t => t.auto);
+    if (!await confirmDialog({ title: `Roll back ${a.name} to ${short(commit)}?`, confirm: "Roll back",
+      body: `Commit ${short(commit)} is checked out on ${where} and the deploy command builds and starts it again. This changes only the code: it does not bring back the database, the .env file or the image of that time.${auto ? ` The next push to ${a.branch} deploys the newest commit again.` : ""}` })) return false;
+  } else if (!await confirmDialog({ title: commit ? `Deploy ${short(commit)} of ${a.name}?` : `Deploy ${a.name}?`, confirm: "Deploy",
     body: `${commit ? `Commit ${short(commit)}` : `The newest commit of ${a.branch}`} is checked out on ${where}, then each one's deploy command runs there.${inTurn ? " Copies on the same server deploy one by one." : ""}` })) return false;
   try {
     const r = await api.post(`/api/apps/${encodeURIComponent(a.id)}/deploy`, { targets: targets ? targets.map(t => t.id) : [], commit: commit || "" });
@@ -243,9 +249,9 @@ async function deployNow(a, targets, done, commit) {
 }
 
 // deployAndWatch deploys to one target and opens the live log once the run starts.
-async function deployAndWatch(a, t, done, commit) {
+async function deployAndWatch(a, t, done, commit, back) {
   const before = t.last ? { id: t.last.id, started: t.last.started } : null;
-  if (await deployNow(a, [t], done, commit)) watchNewRun(a.id, t.id, before, label(a, t));
+  if (await deployNow(a, [t], done, commit, back)) watchNewRun(a.id, t.id, before, label(a, t));
 }
 
 // ---- one app, on its own page ----------------------------------------------------------
@@ -323,19 +329,21 @@ function appPage(root, app, id) {
       const lbl = label(a, t);
       const extras = [t.auto ? (a.autoDeploy ? "deploys on every push" : "deploys on push (paused for the app)") : "deploys by hand",
         t.env?.length ? `${t.env.length} variable${t.env.length > 1 ? "s" : ""}` : "", t.envFile ? ".env" : "",
-        t.command !== DEFAULT_COMMAND ? "own command" : ""].filter(Boolean).join(" · ");
+        t.command !== DEFAULT_COMMAND ? "own command" : "",
+        t.checkUp ? `checks that it came up (up to ${t.checkUp} s)` : ""].filter(Boolean).join(" · ");
       return h("tr", {},
         h("td", {}, h("div", { class: "cell-main" }, t.name), h("div", { class: "dir" }, t.dir), h("div", { class: "cell-sub" }, extras)),
         h("td", {}, runBadge(t),
-          t.last?.message && t.last.state !== "succeeded" ? h("div", { class: t.last.state === "failed" ? "error-text" : "cell-sub" }, t.last.message) : null,
+          t.last?.message && (t.last.state !== "succeeded" || t.last.unchecked) ? h("div", { class: t.last.state === "failed" || t.last.unchecked ? "error-text" : "cell-sub" }, t.last.message) : null,
           t.queued ? h("div", { class: "cell-sub" }, `then ${t.queued === "latest" ? "the latest commit" : short(t.queued)}`) : null,
           t.last ? h("div", { class: "cell-sub" }, `${triggerText[t.last.trigger] || t.last.trigger || ""} · ${waiting(t) ? "queued" : "started"} ${ago(t.last.started)}`) : null,
-          t.deployed && t.last?.state !== "succeeded" ? h("div", { class: "cell-sub" }, `running ${short(t.deployed)} since ${ago(t.at)}`) : null),
+          // Not "running": what a deploy that did not succeed started may be there now.
+          t.deployed && t.last?.state !== "succeeded" ? h("div", { class: "cell-sub" }, `last success ${short(t.deployed)}, ${ago(t.at)}`) : null),
         h("td", {}, h("div", { class: "actions" },
           t.missing ? null : act("Deploy", () => deployAndWatch(a, t, reload), "", `Deploy to ${lbl}`),
           running(t) && (t.last.id || waiting(t)) ? act("Cancel", () => cancel(t), "danger", `Cancel the deploy on ${lbl}`) : null,
           t.last?.id && !t.missing ? act("Log", async () => runLog(t.server, lbl, t.last.id), "", `Last deploy log on ${lbl}`) : null,
-          t.missing ? null : act("History", async () => history(a, t, reload), "", `Deploy history on ${lbl}`),
+          t.missing ? null : act("History", async () => history(a, t, reload, commits), "", `Deploy history on ${lbl}`),
           act("Edit", async () => targetDialog(a, t, app, saved => { a = saved; reload(); }), "", `Edit ${lbl}`),
           act("Remove", () => removeTarget(t), "danger", `Remove ${lbl}`))));
     });
@@ -386,7 +394,7 @@ function appPage(root, app, id) {
         h("td", { class: "mono", title: c.id }, short(c.id)),
         h("td", {}, h("div", { class: "cell-main" }, c.subject || "(no message)"),
           h("div", { class: "cell-sub" }, [c.author, c.when ? ago(c.when) : ""].filter(Boolean).join(" · ")),
-          on.length ? h("div", { class: "row" }, on.map(t => h("span", { class: "chip", title: `Running on ${t.name} in ${t.dir}` }, label(a, t)))) : null),
+          on.length ? h("div", { class: "row" }, on.map(t => h("span", { class: "chip", title: `${t.last?.state === "succeeded" ? "Running" : "Last successful deploy"} on ${t.name} in ${t.dir}` }, label(a, t)))) : null),
         h("td", {}, h("div", { class: "actions" }, a.targets.length
           ? h("button", { class: "ghost sm", type: "button", "aria-label": `Deploy ${short(c.id)} to all servers`,
             onclick: e => busy(e.currentTarget, () => deployNow(a, null, reload, c.id)) }, "Deploy") : null)));
@@ -513,6 +521,18 @@ function targetDialog(a, t, app, done) {
   const auto = h("input", { type: "checkbox", checked: t ? !!t.auto : true });
   const timeout = h("input", { type: "number", min: "1", max: "120", value: String(t?.timeoutMin || 20) });
   const pausePeaks = h("input", { type: "checkbox", checked: !t?.peaksWhileDeploying });
+  // On for a new server that keeps the default command. An own script may start things
+  // the check knows nothing about, so there it is the user's choice.
+  const checkUp = h("input", { type: "checkbox", checked: t ? !!t.checkUp : true });
+  const checkSecs = h("input", { type: "number", min: "10", max: "600", required: true, value: String(t?.checkUp || 60), "aria-label": "Seconds to wait for the app to come up" });
+  checkSecs.style.width = "90px";
+  let checkTouched = !isNew;
+  const syncCheck = () => { checkSecs.disabled = !checkUp.checked; };
+  checkUp.addEventListener("change", () => { checkTouched = true; syncCheck(); });
+  command.addEventListener("input", () => {
+    if (!checkTouched) { checkUp.checked = [DEFAULT_COMMAND, ""].includes(command.value.trim()); syncCheck(); }
+  });
+  syncCheck();
   const envFile = h("textarea", { rows: "6", spellcheck: "false", class: "mono", placeholder: "DATABASE_URL=…\nSECRET_KEY=…" }, t?.envFile || "");
 
   let env = envEditor(t?.env || []);
@@ -550,6 +570,7 @@ function targetDialog(a, t, app, done) {
       if (!o) return;
       command.value = o.command; envFile.value = o.envFile || ""; timeout.value = String(o.timeoutMin || 20); auto.checked = !!o.auto;
       pausePeaks.checked = !o.peaksWhileDeploying;
+      checkUp.checked = !!o.checkUp; checkSecs.value = String(o.checkUp || 60); checkTouched = true; syncCheck();
       const plain = (o.env || []).filter(e => !e.secret);
       const secrets = (o.env || []).filter(e => e.secret).map(e => e.name);
       env = envEditor(plain);
@@ -574,6 +595,8 @@ function targetDialog(a, t, app, done) {
       field("Deploy command", command, "runs in the folder after every checkout"),
       h("p", { class: "muted small" }, "It runs in a container with git, bash and the docker CLI (compose included), talking to the server's Docker. Lines run in order and the deploy stops at the first that fails. Use the docker CLI, not host tools like systemctl. MG_COMMIT, MG_BRANCH, MG_DIR and MG_SERVER are set."),
       h("div", { class: "form-row" }, check("Deploy on every push", auto, "and when polling finds a new commit"), field("Time limit (minutes)", timeout)),
+      h("div", { class: "row" }, check("Check that it came up, waiting up to", checkUp), checkSecs, h("span", {}, "seconds")),
+      h("p", { class: "muted small" }, "After the command, the deploy fails if a docker compose container from this folder exits with an error, keeps restarting or does not become healthy. A server with an older agent skips this: update it first."),
       check("Pause peak recording while deploying", pausePeaks, "a build's load is not counted as this server's peak"),
       envBox, fileBox),
     h("div", { class: "modal-foot" }, err,
@@ -588,7 +611,7 @@ function targetDialog(a, t, app, done) {
     if (!checkDir()) { dir.focus(); return; }
     const payload = { server: server.value, dir: dir.value.trim(), command: command.value, envFile: envFile.value,
       env: env.value(), timeoutMin: Number(timeout.value), auto: auto.checked,
-      peaksWhileDeploying: !pausePeaks.checked };
+      peaksWhileDeploying: !pausePeaks.checked, checkUp: checkUp.checked ? Number(checkSecs.value) : 0 };
     await busy(save, async () => {
       try {
         const base = `/api/apps/${encodeURIComponent(a.id)}/targets`;
@@ -603,15 +626,18 @@ function targetDialog(a, t, app, done) {
 
 // ---- runs on one target ----------------------------------------------------------------
 
-async function history(a, t, done) {
+async function history(a, t, done, commits) {
   const box = h("div", { class: "muted" }, "Loading…");
-  drawer(`${a.name} on ${t.name} · ${t.dir}`, box);
+  const d = drawer(`${a.name} on ${t.name} · ${t.dir}`, box);
+  // Closed once a deploy was asked for: the list is old then, and it hides the toast.
+  const asked = () => { d.close(); done(); };
   try {
     // Runs from before an app had targets carry no target: they are the deploys of
     // the app's first target on that server, the one they were moved into.
     const first = a.targets.find(o => o.server === t.server)?.id === t.id;
     const runs = await api.get(`/api/s/${encodeURIComponent(t.server)}/deploys?app=${encodeURIComponent(a.id)}&target=${encodeURIComponent(t.id)}${first ? "" : "&legacy=0"}`);
     if (!runs.length) { box.replaceChildren(empty("No deploys here yet", null)); return; }
+    const back = rollsBack(runs, commits);
     const took = r => r.finished && r.started ? duration(Math.max(1000, Date.parse(r.finished) - Date.parse(r.started))) : "";
     box.className = "table-wrap";
     box.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Started"), h("th", {}, "Commit"), h("th", {}, "Result"), h("th", {}, h("span", { hidden: true }, "Actions")))),
@@ -621,7 +647,7 @@ async function history(a, t, done) {
         h("td", {}, runStateBadge(r), r.message && r.state !== "succeeded" ? h("div", { class: "cell-sub" }, r.message) : null, took(r) ? h("div", { class: "cell-sub" }, took(r)) : null),
         h("td", {}, h("div", { class: "actions" },
           h("button", { class: "ghost sm", type: "button", onclick: () => runLog(t.server, label(a, t), r.id) }, "Log"),
-          r.commit && r.state !== "running" ? h("button", { class: "ghost sm", type: "button", onclick: e => busy(e.currentTarget, () => deployAndWatch(a, t, done, r.commit)) }, "Deploy again") : null)))))),
+          r.commit && r.state !== "running" ? h("button", { class: "ghost sm", type: "button", onclick: e => busy(e.currentTarget, () => deployAndWatch(a, t, asked, r.commit, back(r))) }, back(r) ? "Roll back" : "Deploy again") : null)))))),
       h("p", { class: "muted small" }, "Each server keeps the last 10 deploys of each folder."));
   } catch (e) { box.textContent = e.message; }
 }

@@ -295,7 +295,7 @@ func SpecFor(a *store.App, t *store.AppTarget, serverName, commit, trigger, user
 	return Spec{App: a.ID, Target: t.ID, Name: a.Name, Server: serverName, Repo: a.Repo, Branch: a.Branch, Commit: commit,
 		Auth: a.Auth, Key: a.KeyPriv, Token: a.Token, KnownHosts: a.KnownHosts, Dir: t.Dir, Command: t.Command,
 		EnvFile: t.EnvFile, Env: EnvFor(a, t), TimeoutMin: t.TimeoutMin, Trigger: trigger, User: user,
-		PausePeaks: !t.PeaksWhileDeploying}
+		PausePeaks: !t.PeaksWhileDeploying, CheckUp: t.CheckUp}
 }
 
 // EnvFor returns the environment of a deploy to t: the app's shared variables, with
@@ -417,6 +417,9 @@ func (m *Manager) once(appID, target string, req request, tn *turn) (replaced bo
 	}
 	m.setLast(appID, target, ref)
 	spec := SpecFor(a, t, m.call.Name(server), commit, req.Trigger, req.User)
+	if spec.CheckUp > 0 {
+		spec.CheckSkip = NestedDirs(&snap, t)
+	}
 	limit := time.Duration(max(t.TimeoutMin, 1)) * time.Minute
 
 	var run Run
@@ -444,6 +447,11 @@ func (m *Manager) once(appID, target string, req request, tn *turn) (replaced bo
 		return false
 	}
 	ref.ID, ref.State, ref.Message = run.ID, StateRunning, ""
+	// A server that echoes no wait does not know the check: it deploys without it.
+	ref.Unchecked = spec.CheckUp > 0 && run.CheckUp == 0
+	if ref.Unchecked {
+		log.Printf("deploy: %s on %s: the server is too old to check that the app came up", a.Name, where(m.call.Name(server), dir))
+	}
 	m.setLast(appID, target, ref)
 	m.watch(ctx, a.Name, appID, server, target, dir, ref, limit, prev)
 	return false
@@ -529,6 +537,9 @@ func (m *Manager) watch(ctx context.Context, name, appID, server, target, dir st
 		ref.State, ref.Message, ref.Finished = run.State, run.Message, run.Finished
 		if ref.Finished.IsZero() {
 			ref.Finished = time.Now()
+		}
+		if ref.Unchecked && ref.State == StateSucceeded {
+			ref.Message = "Deployed without checking that the app came up: the agent on " + m.call.Name(server) + " is too old for the check. Update it"
 		}
 		break
 	}

@@ -37,7 +37,7 @@ func fakeDaemon(t *testing.T) (socket string, calls *[]string) {
 			reply := `{"args":[{}]}`
 			switch m.Method {
 			case "getMonitorData":
-				reply = `{"args":[[{"pm_id":0,"name":"api","pid":42,"pm2_env":{"status":"online","restart_time":3,"env":{"DB_PASSWORD":"hunter2"}}},
+				reply = `{"args":[[{"pm_id":0,"name":"api","pid":42,"pm2_env":{"status":"online","restart_time":3,"pm_uptime":1767323045000,"env":{"DB_PASSWORD":"hunter2"}}},
 					{"pm_id":1,"name":"pm2-logrotate","pid":43,"pm2_env":{"status":"online","pmx_module":true}},
 					{"pm_id":2,"name":"old","pid":0,"pm2_env":{"status":"stopped"}}]]}`
 			case "startProcessId":
@@ -58,7 +58,7 @@ func TestListKeepsNoEnvironment(t *testing.T) {
 	if err != nil || len(apps) != 3 {
 		t.Fatalf("%v %v", apps, err)
 	}
-	if want := (App{ID: 0, Name: "api", PID: 42, Status: "online", Restarts: 3}); apps[0] != want {
+	if want := (App{ID: 0, Name: "api", PID: 42, Status: "online", Restarts: 3, Started: 1767323045000}); apps[0] != want {
 		t.Errorf("got %+v", apps[0])
 	}
 	if b, _ := json.Marshal(apps); strings.Contains(string(b), "hunter2") {

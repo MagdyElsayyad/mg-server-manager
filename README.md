@@ -8,7 +8,7 @@ One small container to run Docker servers from the browser: the one it runs on, 
 - **Control containers:** start, stop, restart, remove, live logs and details, plus Docker disk clean-up.
 - **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself. **All domains** lists and edits the domains of every server in one place.
 - **Control nginx:** status, config test, reload, full `nginx -T` view and logs.
-- **Alerts** by webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, and certificates about to expire.
+- **Alerts** by webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, container memory that keeps growing, and certificates about to expire.
 - **Deploy apps from git:** pick a repository and the servers it runs on. The gate checks it out there and runs your deploy command (`docker compose up -d --build` by default), by hand, or on every push to the branch through a webhook or polling. See "Deploy apps from git".
 
 ## Footprint
@@ -294,12 +294,39 @@ sudo docker exec <nginx container> nginx -t
 
 You don't add networks to your nginx's compose file. On start, the gate joins nginx to its own network so that Let's Encrypt challenges reach it, and it connects nginx to each target container's network when you add a domain. Those connections aren't in your compose file, so recreating nginx loses them. The gate checks nginx's container every 15 seconds and makes them again when it sees a new one. Any server blocks you already have stay as they are. Don't serve the same domain from both: when you add a domain, the gate warns you if one of your own configs already serves it. The Domains page lists the sites from your own configs too, view only.
 
+## Telegram and ntfy alerts
+
+Besides a webhook and email, the **Alerts** page can send to a Telegram chat and to an [ntfy](https://ntfy.sh) topic. Fill in the ones you want, save, then press **Send test alert**: it tries every channel you saved and names the ones that fail. The core sends the alerts of all servers and the results of deploys, so only the core needs to reach `api.telegram.org` or your ntfy server.
+
+**Telegram**
+
+1. In Telegram, send `/newbot` to **@BotFather**. It gives you the bot token.
+2. Open a chat with your new bot and send it `/start`: a bot can't write to you first. For a group, add the bot and send `/start` there. For a channel, make the bot an admin.
+3. Open `https://api.telegram.org/bot<token>/getUpdates` in your browser. The chat ID is the number after `"chat":{"id":`, with its minus sign if it has one. A public channel can use its `@name` instead.
+
+**ntfy**
+
+Enter the topic's address, such as `https://ntfy.sh/your-topic` or a topic on your own server. On the public ntfy.sh anyone who knows a topic can read it, so choose a name nobody can guess, or use a topic that needs an access token and enter that too. A token is sent only over `https://`, or over `http://` to an IP address on the gate's machine or local network (such as `http://192.168.1.20/alerts`). Problems are sent with high priority, "Resolved" with the default one.
+
+The tokens are kept on the core. The panel never shows them again, agents never get them, and the encrypted settings backup includes them. An ntfy token is sent only to the server you entered it for. To remove the Telegram token, empty the chat ID and save. To remove the ntfy token, empty the topic URL or tick **Forget the saved token**.
+
 ## High traffic
 
 - nginx reuses its connections to your app. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.
 - A domain can limit the **requests per second per visitor**. It is off by default. Bursts of twice the rate (at least 20 requests) are let through; beyond that nginx answers 429. Behind Cloudflare the visitor's own IP is counted. Behind another load balancer all visitors share one IP, so leave it off unless your nginx restores the real one.
 - The gate never edits your own nginx.conf. In it, raise `worker_connections` and `worker_rlimit_nofile`, and set `ssl_session_cache` in the `http { }` block. [deploy/nginx.conf](deploy/nginx.conf) shows the values the bundled nginx uses.
 - The bundled nginx gets a newer `nginx.conf` with the update of its gate or agent, by a reload that does not interrupt traffic. A file you edited is left as it is, and the Nginx page says so. To take the new one anyway, run `setup -force` in the same folder (`.env` is kept, `docker-compose.yml` and `nginx.conf` are rewritten), then press **Re-apply and reload** on the Nginx page.
+
+## Crash alerts
+
+An app that crashes and is started again at once looks healthy most of the time. So the gate also counts restarts: **5 within 10 minutes** raise an alert, for Docker containers and for the apps of a PM2 on the host. It says "Resolved" after 15 minutes without another restart, or when you stop the container yourself. It works on every server, and the switch is the one for containers in **Alerts → When to alert**.
+
+- **Containers.** Only restarts by Docker's restart policy count. Restarting a container yourself, or deploying a new version, does not. A container killed for lack of memory has an alert of its own, at once.
+- **PM2 apps.** The gate looks at each sample (`GATE_SAMPLE_INTERVAL`, 15 seconds) whether an app's process was replaced by another one, so the alert says "at least 5 times". PM2 stops restarting an app that keeps crashing right at its start: that raises an alert too, if the gate saw the app running at two samples before. It closes 15 minutes after the app runs again, or when you stop or remove it. An app you removed can take a while to be noticed, up to a day if it was down for long.
+- An app that is broken from its first start, for example after a reboot or `pm2 update`, is **not** reported. In cluster mode each worker is counted on its own, so crashes spread over many workers can stay below the limit.
+- Why a PM2 app is gone, and what its name is, the gate asks PM2 in a short-lived container, at most one a minute. If that fails, it tries again after 5 minutes and then less and less often. Until PM2 answers, an open alert stays open, and an app that is gone without one is not reported. The same question is not repeated at once for an app that goes away again within an hour: the alert that PM2 gave up on it then comes 15 minutes late or, for an app that does this again and again, later.
+- For PM2 the reason for a restart is not known, so restarting an app yourself 5 times in 10 minutes counts, and so does a `cron_restart` every 2 minutes or less. With a sample interval above 2 minutes, only apps PM2 gave up on are found.
+- The counts are kept in memory: after the gate or an agent restarts, counting starts over. An app PM2 gave up on before that is not reported. An alert that was already open stays open, and its 15 quiet minutes start again.
 
 ## Give the gate its own address
 
@@ -315,7 +342,7 @@ If `panel.example.com` is on Cloudflare, set its record to **DNS only** (grey cl
 
 One gate, the **core**, can control any number of other servers. Each of them runs **mg-server-gate-agent**, a small container with no UI and no sign-in. From the core you get everything you have on its own server: metrics, containers, logs, Docker clean-up, nginx, domains with Let's Encrypt, and alerts. Switch between servers with the **Server** menu at the top of the sidebar. The **Servers** page lists them all with CPU, memory, disk and online state.
 
-Alerts are set once, on the core's own **Alerts** page, and cover every server. The core gives each agent its thresholds, collects what each agent finds, and sends the alerts through its own webhook and email, naming the server. It also sends an alert when an agent stops answering for longer than the "For (minutes)" setting, and another when the agent answers again. An agent's own Alerts page shows its alerts and the limits it was given, but you can't change them there.
+Alerts are set once, on the core's own **Alerts** page, and cover every server. The core gives each agent its thresholds, collects what each agent finds, and sends the alerts through its own webhook, Telegram, ntfy and email, naming the server. It also sends an alert when an agent stops answering for longer than the "For (minutes)" setting, and another when the agent answers again. An agent's own Alerts page shows its alerts and the limits it was given, but you can't change them there.
 
 ```
 your browser ──► core (mg-server-gate) ──mutual TLS──► agent :<port>  (server 2)
@@ -484,10 +511,23 @@ push ─► webhook /hooks/<app> ─┐
 - Your command runs **inside that container**, not on the host shell: use the docker CLI, not `systemctl` or host packages.
 - An SSH git server's host key is pinned on first contact. GitHub's and GitLab's published keys are built in.
 - One deploy per folder at a time: two folders of one app on one server deploy side by side. A push that arrives during a deploy runs right after it, and only the newest one waits. **Cancel** stops a running deploy, and the **time limit** stops one that hangs.
-- **History** shows the last 10 deploys in that folder, with their logs. **Deploy again** on an older commit is a rollback.
-- Failed deploys, automatic deploys, and the first success after a failure are sent through the alert webhook and email (Alerts page).
+- **History** shows the last 10 deploys in that folder, with their logs. **Roll back** goes back to an earlier version, and **Deploy again** runs a version once more (see [Check that the app came up](#check-that-the-app-came-up)).
+- Failed deploys, automatic deploys, and the first success after a failure are sent through the alert channels: webhook, Telegram, ntfy and email (Alerts page).
 - Deleting an app stops deploying it and clears its history. Its containers and folders stay on the servers. **Duplicate** copies the repository, access and shared variables, not the servers: add those to the copy in other folders.
 - Keep the core and its agents on the same version. An older agent still deploys, but it runs one deploy of an app at a time even across folders, and shows all of the app's runs in each folder's history.
+
+### Check that the app came up
+
+Without this check, a deploy succeeds when its command exits with 0, even if the app dies a second later. Turn on **Check that it came up** in a server's **Edit** dialog, with how long to wait (60 seconds by default, 10 to 600). It is off for the servers you already have. For a new one it is ticked while the deploy command is the default one.
+
+After the command, the deploy looks at the docker compose containers started from the app's folder, or from a folder inside it that is not another app's checkout:
+
+- It **succeeds** when every container runs (and is healthy, if it has a health check) or has exited with 0, such as a migration, and nothing changes for 10 seconds.
+- It **fails** at once when a container is unhealthy or exited with an error, and at the end of the wait when one still starts or keeps restarting. The log shows the container's last 20 lines, and the message names it: `web is unhealthy`.
+
+Containers that were already stopped and that the command left alone do not count, nor do those of `docker compose run` or the ones the command itself stopped, such as the old half of a blue/green deploy. (A stopped app that ends with an error code of its own, not 143 or 137, does count: remove it with `docker compose rm -sf`.) With no compose containers, the log says there was nothing to check and the deploy succeeds. A failed check stops nothing and undoes nothing: the new containers stay as they are. An app that dies later than those 10 seconds is not noticed. Give it a health check in its compose file: the deploy then waits until the app really answers, not only until it has started. The wait is part of the deploy's time limit: with the 10 seconds that everything must stay up, and time for the checkout and the command, it must be at least 40 seconds shorter. A server with an agent needs the agent updated: an older one deploys without the check, and the server's row then says so.
+
+To go back, press **Roll back** on an earlier version in **History**. It checks out that commit and runs the deploy command again. It does not bring back the database, the `.env` file or the image of that time, and the next push deploys the newest commit again.
 
 ## Backup and restore
 
@@ -524,7 +564,7 @@ sudo docker compose up -d
 
 The gate holds the Docker socket, so **anyone who can sign in is effectively root on the server.** With agents, that means root on every linked server too, so the core's password and allowlist protect them all. It is built around that:
 
-- Sign-in is a username and password, set in `.env` (`GATE_ADMIN_USER`, `GATE_ADMIN_PASSWORD`, at least 12 characters). The gate stores only a bcrypt hash and re-applies `.env` at every start. Use a long random password: with no second factor, the password and the IP allowlist are the only locks. Keep `.env` readable only by root (`setup` creates it with mode 600).
+- Sign-in is a username and password, set in `.env` (`GATE_ADMIN_USER`, `GATE_ADMIN_PASSWORD`, at least 12 characters). The gate stores only a bcrypt hash and re-applies `.env` at every start. Use a long random password, and turn on [two-factor sign-in](#two-factor-sign-in): without it, the password and the IP allowlist are the only locks. Keep `.env` readable only by root (`setup` creates it with mode 600).
 - An IP allowlist (from `GATE_ALLOWED_IPS` plus the list in Settings) is checked before anything else. Only `/healthz`, the ACME challenge path and app webhooks (`/hooks/<app id>`) are open to everyone. A webhook is refused unless it carries the app's HMAC signature (or GitLab token), and it can only deploy the app's own branch to the servers you chose. A webhook never deploys the commit its body names: the core reads the branch's tip from the git host and deploys that, so a delivery sent again later can't roll an app back. Each delivery ID is accepted once, and an address that keeps sending wrongly signed deliveries to an app is refused for 15 minutes.
 - App deploy keys, access tokens and `.env` contents are stored in the core's `state.json` (mode 600). Back it up and keep it private.
 - Sign-ins are limited to 8 failures per IP per 15 minutes. The IP is the connection's own unless it comes from the gate's nginx (or `GATE_TRUSTED_PROXIES`), so a client can't pick another one with `X-Forwarded-For`. Behind nginx, with Cloudflare trusted (**Settings → Cloudflare**), Cloudflare's edge is skipped too, so a visit through Cloudflare counts against the visitor, not the edge server. Sessions live in memory for 12 hours, so a restart signs everyone out.
@@ -532,11 +572,26 @@ The gate holds the Docker socket, so **anyone who can sign in is effectively roo
 - Domain names, container names, IPs and ports are checked against strict patterns before they reach an nginx file. "Extra nginx directives" is the one free-form field: it may hold blocks of its own but can't close the `location` it is written into or leave a quote open, and `nginx -t` still checks it.
 - The port is bound to `127.0.0.1` by default. `setup -port` publishes it to the internet over plain HTTP: use that only to get started, then switch to an HTTPS domain and set `GATE_BIND=127.0.0.1` again.
 - The container runs with a read-only filesystem, no Linux capabilities and `no-new-privileges`.
-- To control a host's PM2 apps, the gate starts a container for about half a second per request. It runs as the user PM2 runs as, with only that user's PM2 folder mounted (read-only), and no network or capabilities. PM2 also holds each app's environment: only names, ids and states leave that container.
+- To control a host's PM2 apps, the gate starts a container for about half a second per request. For [crash alerts](#crash-alerts) it also starts one by itself, at most once a minute, to learn an app's name or why it is gone. It runs as the user PM2 runs as, with only that user's PM2 folder mounted (read-only), and no network or capabilities. PM2 also holds each app's environment: only names, ids and states leave that container.
+
+### Two-factor sign-in
+
+**Settings → Two-factor sign-in → Turn on** asks for your password, shows a QR code for any authenticator app, and turns it on once you enter the code the app shows. After that, signing in, making a settings backup, and changing or turning off two-factor all need the password and a code. Turning it on signs out every other session.
+
+- You get 10 recovery codes, shown once. Each one works once in place of a code, for when the phone is lost. The gate keeps only their hashes. **New recovery codes** replaces them.
+- Every code works once. Wrong codes count toward the 8 tries per IP. After 10 wrong codes in a row from any addresses, codes from the app are refused for 15 minutes, and twice as long after each further wrong one, up to a day. Recovery codes still work then. Only someone who knows the password can cause this, so if it was not you, change the password.
+- Codes depend on the time: if a right code is refused, check the clocks of the phone and the server.
+- Changing the password in `.env` keeps two-factor on. Changing `GATE_ADMIN_USER` makes a new account, which starts without it. A settings backup does not carry it: after a restore on a new machine, turn it on again. It is kept in `twofactor.json` (mode 600) next to `state.json`. If an update is rolled back to a version from before two-factor sign-in, that version signs in with the password alone, and two-factor is on again after the next update.
 
 ### Locked out?
 
 Forgot the password, or want to change it: edit `GATE_ADMIN_PASSWORD` in `.env` on the server, then run `docker compose up -d`. The new password replaces the old one at start-up.
+
+Lost the phone and the recovery codes: run this on the server, then sign in right away with your username and password. It turns two-factor sign-in off; turn it on again in Settings. If the disk is full, free some space first, because the gate has to save the change.
+
+```bash
+sudo docker exec mg-server-gate /mg-gate reset-2fa
+```
 
 Allowlist lockout: set `GATE_ALLOWED_IPS=<your ip>` in `.env` and run `docker compose up -d`.
 
@@ -607,6 +662,20 @@ Domains whose Cloudflare record is **DNS only** (grey cloud) need nothing extra.
 | "Only allow these IPs" in the gate | Leave empty | Works |
 | Good for the gate's own domain | Yes | Yes (simpler) |
 
+## Memory that keeps growing
+
+An app that slowly takes more and more memory looks fine on any single day. The gate keeps the lowest memory of every hour for each container, for up to 7 days, and compares the last 30 hours. When that floor rises steadily, by at least 20% and 100 MB from one day to the same time the next, the **Memory** page says that the container's memory keeps growing: from what to what, how fast, and when it reaches its memory limit if it has one.
+
+- It takes about 32 hours after a container starts. Restarting or recreating the container starts over.
+- A single jump, a start that levels off, garbage collection and a load that comes back every day do not count.
+- The gate sees that memory grows, not why. A cache that is still filling up looks the same as an app that never lets go of its memory.
+- File cache is left out, because Linux gives it back when memory is needed. The numbers can be lower than those of `docker stats`.
+- It covers containers, not PM2 apps or services.
+
+To be told through the alert channels (webhook, Telegram, ntfy or email), turn on **Alerts → A container's memory keeps growing**. It is off by default and applies to every server; agents need this version or newer, and get the setting from the core when they are updated.
+
+The alert ends when the container stops or restarts, or about a day after its memory stops growing. Until then the **Memory** page shows it too.
+
 ## Develop
 
 ```bash
@@ -638,18 +707,18 @@ Layout:
 - `internal/metrics`: `/proc` reader and the history ring buffers
 - `internal/nginx`: vhost templates, apply/test/rollback
 - `internal/certs`: ACME (HTTP-01) issuance and renewal
-- `internal/alerts`: rules, webhook and email
+- `internal/alerts`: rules, webhook, email, Telegram and ntfy
 - `internal/server`: the core's HTTP API, sign-in, and `/api/s/<server>/…` routing
 - `web/static`: the UI (plain ES modules, no build step), embedded in the binary
 
 ## Known limits
 
 - The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`).
-- One admin account, password only (no two-factor).
+- One admin account, with a password and optional two-factor codes (no passkeys).
 - No wildcard certificates, because those need a DNS challenge.
 - Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).
-- Alert history is kept in memory and clears on restart. Metric history survives restarts.
+- Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.
 
 ## Contributing
 
