@@ -117,6 +117,7 @@ func (m *Manager) finish(now time.Time, a store.AlertSettings, cond map[string]s
 	}
 	m.mu.Unlock()
 	m.Save()
+	m.out.Use(a)
 	for _, e := range send {
 		m.out.Send(a, "", e, func(o Outcome) {
 			m.mu.Lock()
@@ -185,9 +186,10 @@ func (m *Manager) NewSender(send func(ctx context.Context, a store.AlertSettings
 // stopMark marks a container that was stopped or restarted from the gate: that it goes down
 // is not an incident.
 type stopMark struct {
-	At  time.Time `json:"at"`
-	ID  string    `json:"id,omitempty"` // the container, once it was seen stopped
-	End time.Time `json:"end,omitzero"` // it was started again: from then on a stop is a crash
+	At   time.Time `json:"at"`
+	ID   string    `json:"id,omitempty"`  // the container, once it is known to have stopped
+	Down time.Time `json:"down,omitzero"` // when Docker said so; zero if it was only seen
+	End  time.Time `json:"end,omitzero"`  // it was started again: from then on a stop is a crash
 }
 
 // ExpectStop marks a container as deliberately stopped so it does not page anyone. The
@@ -196,6 +198,19 @@ func (m *Manager) ExpectStop(name string) {
 	m.mu.Lock()
 	m.stops[name] = stopMark{At: time.Now()}
 	m.dirty = true
+	m.mu.Unlock()
+	m.Save()
+}
+
+// Stopped notes that the stop which ExpectStop announced is done: a container that runs
+// after this was started again, also when that was not done from the gate.
+func (m *Manager) Stopped(name, id string) {
+	m.mu.Lock()
+	if s, ok := m.stops[name]; ok {
+		s.ID, s.Down = id, time.Now()
+		m.stops[name] = s
+		m.dirty = true
+	}
 	m.mu.Unlock()
 	m.Save()
 }
@@ -222,9 +237,10 @@ func (m *Manager) checkStop(c docker.Container, now time.Time) {
 	}
 	up := c.State == "running" || c.State == "restarting"
 	down := c.State == "exited" || c.State == "dead"
+	stale := now.Sub(s.Down) <= startGrace // the list may be from before the stop was done
 	switch {
 	case !s.End.IsZero() && now.After(s.End),
-		up && s.ID != "",                   // was down, and runs again
+		up && s.ID != "" && !stale,         // was down, and runs again
 		up && now.Sub(s.At) > stopLimit,    // never went down
 		down && s.ID != "" && s.ID != c.ID: // another container with that name
 		delete(m.stops, c.Name())

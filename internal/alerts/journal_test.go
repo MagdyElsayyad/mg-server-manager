@@ -130,7 +130,7 @@ func TestHistoryIsBounded(t *testing.T) {
 	}
 }
 
-func TestUnsentAlertIsSentAfterCooldown(t *testing.T) {
+func TestUnsentAlertIsSentAfterAPause(t *testing.T) {
 	p := &fakeChannels{fail: map[string]int{"webhook": 3}}
 	m := startGate(t, t.TempDir(), p)
 	now := time.Now()
@@ -142,10 +142,10 @@ func TestUnsentAlertIsSentAfterCooldown(t *testing.T) {
 	if n := len(p.of("webhook")); n != 3 {
 		t.Fatalf("%d tries, want 3", n)
 	}
-	m.finish(now.Add(time.Hour), hookOnly, down)
+	m.finish(now.Add(failedPause), hookOnly, down) // nobody was told: the cooldown does not count
 	waitSent(t, m.out)
 	if n := len(p.of("webhook")); n != 4 {
-		t.Fatalf("%d tries, want one more after the cooldown", n)
+		t.Fatalf("%d tries, want one more after the pause", n)
 	}
 }
 

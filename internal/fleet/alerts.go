@@ -216,6 +216,7 @@ func (m *Manager) watch(servers []store.Agent) {
 	r.mu.Unlock()
 
 	r.save()
+	out.Use(settings)
 	for _, x := range send {
 		out.Send(settings, x.host, x.e, func(o alerts.Outcome) { r.answer(x.id, x.key, x.e, o) })
 	}

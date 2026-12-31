@@ -896,7 +896,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   </ul>
 
   <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>
-  <p>What is firing now, and recent events (fired and resolved), kept until the gate restarts. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
+  <p>What is firing now, and recent events (fired and resolved). The last 500 are kept, also after a restart; on the core they come from all servers. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
   <div class="cards">
     <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
     <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint) and email over SMTP, to one or more addresses. <span class="ui">Send test alert</span> tries both. Failed and automatic app deploys go the same way.</p></div>
@@ -1211,7 +1211,7 @@ docker build --target agent -t mg-server-gate-agent:dev .</pre></div>
     <li>No wildcard certificates, because those need a DNS challenge.</li>
     <li>Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.</li>
     <li>App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).</li>
-    <li>Alert history is kept in memory and clears on restart. Metric history survives restarts.</li>
+    <li>Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.</li>
   </ul>
 </section>
 

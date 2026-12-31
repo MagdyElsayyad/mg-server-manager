@@ -26,8 +26,9 @@ type Sender struct {
 	pauses []time.Duration // before the second try, the third, ...
 
 	mu     sync.Mutex
-	queue  map[string][]queued // by channel; an entry, even an empty one, has a worker
-	missed []string            // channel and key of the starts that a channel did not take
+	latest map[string]channelPart // by channel, from the last Use; nil before that
+	queue  map[string][]queued    // by channel; an entry, even an empty one, has a worker
+	missed []string               // channel and key of the starts that a channel did not take
 }
 
 type queued struct {
@@ -70,10 +71,23 @@ func perChannel(a store.AlertSettings) []channelPart {
 	return out
 }
 
+// Use makes a the settings that waiting messages go out with too: a corrected address
+// counts from the next try on, and nothing more is sent to a channel that was removed.
+func (s *Sender) Use(a store.AlertSettings) {
+	latest := map[string]channelPart{}
+	for _, p := range perChannel(a) {
+		latest[p.channel] = p
+	}
+	s.mu.Lock()
+	s.latest = latest
+	s.mu.Unlock()
+}
+
 // receipt collects the answers of all the channels one event went to.
 type receipt struct {
 	left   atomic.Int32
 	took   atomic.Bool
+	failed atomic.Bool // a channel that should have it does not
 	answer func(took bool)
 }
 
@@ -81,14 +95,23 @@ func (r *receipt) done(ok bool) {
 	if ok && !r.took.Swap(true) {
 		r.answer(true)
 	}
+	if !ok {
+		r.failed.Store(true)
+	}
+	r.skip()
+}
+
+// skip is done for a channel that does not need the event.
+func (r *receipt) skip() {
 	if r.left.Add(-1) == 0 && !r.took.Load() {
-		r.answer(false)
+		r.answer(!r.failed.Load())
 	}
 }
 
 // Send queues one event for every channel in a and returns at once. answer is called once,
 // with no lock held: as soon as one channel took the event, or when none did.
 func (s *Sender) Send(a store.AlertSettings, host string, e Event, answer func(Outcome)) {
+	s.Use(a)
 	parts := perChannel(a)
 	if len(parts) == 0 {
 		answer(NotTried)
@@ -139,9 +162,12 @@ func (s *Sender) work(channel string) {
 		m := q[0]
 		s.queue[channel] = q[1:]
 		s.mu.Unlock()
-		if missed := s.forget(m); missed && m.e.State == "resolved" {
-			m.rcpt.done(true) // the end of what this channel was never told about
+		if m.e.State == "resolved" && s.didMiss(m) {
+			m.rcpt.skip() // the end of what this channel was never told about
 			continue
+		}
+		if m.e.State == "firing" {
+			s.forget(m)
 		}
 		ok := s.deliver(m)
 		if !ok && m.retry && m.e.State == "firing" { // without retry: one of several may have it
@@ -152,7 +178,8 @@ func (s *Sender) work(channel string) {
 }
 
 // miss remembers that a channel did not take the start of an alert, so that it is not told
-// about the end. The end may already wait in the queue.
+// about the end, which may already wait in the queue and may be sent more than once. The
+// next start clears it.
 func (s *Sender) miss(m queued) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,15 +189,30 @@ func (s *Sender) miss(m queued) {
 	s.missed = append(s.missed, m.channel+" "+m.e.Key)
 }
 
-// forget drops what miss remembered about m's alert, and reports if there was something.
-func (s *Sender) forget(m queued) bool {
+func (s *Sender) didMiss(m queued) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	i := slices.Index(s.missed, m.channel+" "+m.e.Key)
-	if i >= 0 {
+	return slices.Contains(s.missed, m.channel+" "+m.e.Key)
+}
+
+// forget drops what miss remembered about m's alert.
+func (s *Sender) forget(m queued) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.Index(s.missed, m.channel+" "+m.e.Key); i >= 0 {
 		s.missed = slices.Delete(s.missed, i, i+1)
 	}
-	return i >= 0
+}
+
+// current is m's channel as it is set up now. ok is false when it was removed.
+func (s *Sender) current(m queued) (p channelPart, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.latest == nil {
+		return m.channelPart, true
+	}
+	p, ok = s.latest[m.channel]
+	return p, ok
 }
 
 func (s *Sender) deliver(m queued) bool {
@@ -178,8 +220,12 @@ func (s *Sender) deliver(m queued) bool {
 		if s.ctx.Err() != nil {
 			return false
 		}
+		p, ok := s.current(m)
+		if !ok {
+			return false
+		}
 		ctx, cancel := context.WithTimeout(s.ctx, time.Minute)
-		err := s.send(ctx, m.a, m.host, m.e)
+		err := s.send(ctx, p.a, m.host, m.e)
 		cancel()
 		if err == nil {
 			return true

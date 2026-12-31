@@ -105,7 +105,7 @@ func TestTrackerAnswers(t *testing.T) {
 	for name, c := range map[string]struct {
 		o           Outcome
 		save        bool
-		next, later string // what is sent in the next round, and after the cooldown
+		next, later string // what is sent in the next round, and after failedPause
 	}{
 		"taken":     {Taken, true, "", ""},
 		"failed":    {Failed, true, "", "a firing"},
@@ -127,8 +127,8 @@ func TestTrackerAnswers(t *testing.T) {
 			if eventList(send) != c.next {
 				t.Fatalf("next round: %q, want %q", eventList(send), c.next)
 			}
-			if _, send = tr.Step(now.Add(time.Hour), time.Hour, down, allKnown); eventList(send) != c.later {
-				t.Fatalf("after the cooldown: %q, want %q", eventList(send), c.later)
+			if _, send = tr.Step(now.Add(failedPause), time.Hour, down, allKnown); eventList(send) != c.later {
+				t.Fatalf("after the pause:%q, want %q", eventList(send), c.later)
 			}
 		})
 	}
