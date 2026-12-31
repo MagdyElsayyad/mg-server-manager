@@ -868,6 +868,11 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   </ul>
   <p>An agent on an older version can't show this page yet: update it from <span class="ui">Servers</span> first.</p>
 
+  <h3 id="page-backups">Backups<a class="anchor" href="#page-backups">#</a></h3>
+  <p>Daily backups of the server's PostgreSQL, MySQL and MariaDB containers, encrypted with <a href="https://restic.net">restic</a>, to a folder on the server or an S3-compatible bucket. Each backup is a full dump taken while the database runs; a dump that fails saves nothing and the last good backup stays. <span class="ui">Test restore</span> loads the last backup into a throw-away database with no network, counts its tables and removes it. The gate never restores over a running database: <span class="ui">History → Restore by hand</span> shows the commands.</p>
+  <div class="note crit"><div class="h"><svg><use href="#i-shield"/></svg>Keep the backup password outside the server</div><p>Every backup is encrypted with it, and the settings backup does not hold it. <span class="ui">Show password</span> asks for your admin password again. Copy it before going back to a version without database backups: that version erases it from the server.</p></div>
+  <p>Failed or late backups are alerted for the core's own server only; other servers show them on this page. An agent on an older version can't show this page yet.</p>
+
   <h3 id="page-domains">Domains<a class="anchor" href="#page-domains">#</a></h3>
   <p><span class="ui">Add domain</span>: one or more names (the first is the main one) and where they go: a <b>container</b> and its port, a <b>host port</b>, or an <b>address</b> (see <a href="#targets">Domain targets</a>). The form warns when another nginx config already serves one of the names. Options:</p>
   <div class="cards">
@@ -1018,7 +1023,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><span class="t">Then servers, apps, alerts and allowlist</span><p>A file whose allowlist doesn't include your IP is refused, so a restore can't lock you out.</p></li>
     <li><span class="t">Then each linked agent gets its domains back</span><p>The page lists every server with the result.</p></li>
   </ol>
-  <p><b>Not in the file:</b> the sign-in (always from <code>.env</code>), certificates (re-issued from Let's Encrypt), the Let's Encrypt account, and metrics history. A domain whose container doesn't exist yet is restored switched off; turn it on once the app is deployed. Deploys running when the backup was made are marked as interrupted.</p>
+  <p><b>Not in the file:</b> the sign-in (always from <code>.env</code>), certificates (re-issued from Let's Encrypt), the Let's Encrypt account, metrics history, and the database backup settings with their password (keep that password apart, see <a href="#page-backups">Backups</a>). A domain whose container doesn't exist yet is restored switched off; turn it on once the app is deployed. Deploys running when the backup was made are marked as interrupted.</p>
   <div class="note"><div class="h i"><svg><use href="#i-tip"/></svg>Moving the gate to a new machine</div><p>Install it there, restore the file, and point the agents' firewalls (<code>-allow</code>) at the new core's IP. Agents keep trusting it because the backup carries the old core's certificate.</p></div>
 </section>
 

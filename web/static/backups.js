@@ -1,6 +1,7 @@
 import { h, icon } from "./dom.js";
 import { node, current, ApiError, bytes, ago, duration, toast, fail, busy, badge, check, confirmDialog, drawer, empty, field, poll } from "./lib.js";
 import { showLogs } from "./pages.js";
+import { codeField } from "./twofactor.js";
 
 // Daily backups of a server's database containers, and restore tests that prove them.
 
@@ -32,6 +33,35 @@ function showPassword(password) {
     h("p", { class: "muted small" }, "You can see it again here as long as this server works."));
 }
 
+// The admin's password again, and the code with two-factor on: the backup password opens
+// every dump, so a session alone does not show it.
+function askPassword() {
+  const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const code = codeField();
+  const err = errorBox();
+  const btn = h("button", { class: "primary", type: "submit" }, icon("key"), "Show password");
+  const form = h("form", { class: "form" },
+    field("Your password", pw, "The admin password, asked again because the backup password opens every backup"),
+    code.el, err, h("div", { class: "row" }, btn));
+  const d = drawer("Show backup password", form);
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    err.textContent = "";
+    busy(btn, async () => {
+      try {
+        const r = await node.post("/db-backups/password", { password: pw.value, code: code.value });
+        d.close();
+        showPassword(r.password);
+      } catch (ex) {
+        if (ex instanceof ApiError && ex.status === 401) throw ex;
+        err.textContent = ex.message;
+        if (!code.asked(ex) && ex.status === 403) { pw.focus(); pw.select(); }
+      }
+    });
+  });
+  pw.focus();
+}
+
 export function backups(root) {
   let data = null, shown = "", turn = 0;
   const status = h("div", { class: "muted" }, "Looking for databases…");
@@ -40,9 +70,7 @@ export function backups(root) {
   const body = h("tbody", {});
   const summary = h("span", { class: "sub" });
   const setBtn = h("button", { type: "button", disabled: true, onclick: () => settings() }, icon("settings"), "Settings");
-  const pwBtn = h("button", { type: "button", hidden: true, onclick: e => busy(e.currentTarget, async () => {
-    try { showPassword((await node.post("/db-backups/password")).password); } catch (ex) { fail(ex); }
-  }) }, icon("key"), "Show password");
+  const pwBtn = h("button", { type: "button", hidden: true, onclick: askPassword }, icon("key"), "Show password");
   const content = h("div", { class: "stack", hidden: true }, notes, jobBox,
     h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Databases"), summary),
       h("div", { class: "table-wrap" }, h("table", { class: "compare" },
