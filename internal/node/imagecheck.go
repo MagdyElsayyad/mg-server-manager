@@ -29,11 +29,13 @@ import (
 
 const (
 	imgMaxAge   = 12 * time.Hour // older answers are asked for again when the page opens
-	imgTimeout  = 5 * time.Minute
 	imgParallel = 4
 	imgMax      = 300            // images in one check
 	imgMaxPause = 24 * time.Hour // the longest wait a registry can ask for
 )
+
+// imgTimeout bounds one check. A variable for the tests.
+var imgTimeout = 5 * time.Minute
 
 type imgCheck struct {
 	mu      sync.Mutex
@@ -298,6 +300,12 @@ func (s *Node) runImageCheck(reg *registry.Client, prev imgResult) {
 	defer cancel()
 	res, err := s.checkImages(ctx, reg, prev)
 	reg.Close()
+	// Cut short by the time limit: keep what was learnt, but not as a full check, so the
+	// next visit asks again instead of 12 hours later.
+	tooLong := err == nil && ctx.Err() != nil && s.bg.Err() == nil
+	if tooLong {
+		res.Checked = time.Time{}
+	}
 	if err == nil && s.bg.Err() == nil { // not cut short by a shutdown
 		b, _ := json.Marshal(res)
 		if werr := store.WriteFileAtomic(s.imagesFile(), b, 0o600); werr != nil {
@@ -314,6 +322,9 @@ func (s *Node) runImageCheck(reg *registry.Client, prev imgResult) {
 		return
 	}
 	u.res = res
+	if tooLong {
+		u.err = "it took longer than 5 minutes; the images it did not get to are listed below"
+	}
 }
 
 type imgJob struct {

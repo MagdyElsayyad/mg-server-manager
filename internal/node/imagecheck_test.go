@@ -700,3 +700,27 @@ func TestImageCheckDockerDown(t *testing.T) {
 		t.Errorf("view %+v", v)
 	}
 }
+
+// TestImageCheckTooLong: a check cut short by its time limit keeps its answers, says so,
+// and counts as old, so the page asks again on the next visit instead of 12 hours later.
+func TestImageCheckTooLong(t *testing.T) {
+	defer func(d time.Duration) { imgTimeout = d }(imgTimeout)
+	imgTimeout = 300 * time.Millisecond
+	n, d := imageNode(t)
+	g := newImgRegistry(t)
+	manyImages(d, g, 3, hexID("a"))
+	g.wait = make(chan struct{})
+	t.Cleanup(func() { close(g.wait) }) // before the registry closes
+	v := checkNow(t, n)
+	if !v.Stale || !v.Checked.IsZero() || v.Error == "" {
+		t.Errorf("stale %v, checked %v, error %q: want an old check that says why", v.Stale, v.Checked, v.Error)
+	}
+	if len(v.Failed) != 3 {
+		t.Errorf("%d failed, want the 3 not asked about", len(v.Failed))
+	}
+	// The page's own request when it opens starts a new check.
+	if v = imageCall(t, n, http.MethodPost, "/images/check", `{"auto":true}`); !v.Running {
+		t.Error("the next visit does not check again")
+	}
+	checkEnd(t, n)
+}

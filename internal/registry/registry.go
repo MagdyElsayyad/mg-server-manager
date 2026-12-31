@@ -188,7 +188,7 @@ func (c *Client) token(ctx context.Context, r Ref, challenges []string) (string,
 		return "", ErrPrivate // Basic: only a user name and password would do
 	}
 	u, err := url.Parse(p["realm"])
-	if err != nil || u.User != nil || !allowed(u, r.Local()) {
+	if err != nil || u.User != nil || !allowed(u, r.Local()) || !realmOK(u, r) {
 		return "", ErrAnswer
 	}
 	q := u.Query()
@@ -229,6 +229,25 @@ func (c *Client) token(ctx context.Context, r Ref, challenges []string) (string,
 		return "", ErrAnswer
 	}
 	return out.Token, nil
+}
+
+// realmOK keeps a registry from sending the gate to an address on its own network: the
+// token address may be on this machine or a private network only when the registry is
+// that same host, or is on this machine itself. Only addresses written as IPs are known
+// here; a name is not looked up.
+func realmOK(u *url.URL, r Ref) bool {
+	host, reg := u.Hostname(), r.Host
+	if h, _, err := net.SplitHostPort(reg); err == nil {
+		reg = h
+	}
+	if r.Local() || strings.EqualFold(host, strings.Trim(reg, "[]")) {
+		return true
+	}
+	if strings.EqualFold(host, "localhost") {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified())
 }
 
 // bearer returns the parameters of the first Bearer challenge, nil without one.

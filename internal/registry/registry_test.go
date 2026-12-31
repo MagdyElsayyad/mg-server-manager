@@ -284,3 +284,43 @@ func TestRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+// TestRealmOnAPrivateAddress: a registry on the internet cannot send the gate to an
+// address of the server's own network for its token; one on that network can.
+func TestRealmOnAPrivateAddress(t *testing.T) {
+	for _, tc := range []struct {
+		image, realm string
+		ok           bool
+	}{
+		{"ghcr.io/a/b:1", "https://10.0.0.5/token", false},
+		{"ghcr.io/a/b:1", "https://169.254.169.254/token", false},
+		{"ghcr.io/a/b:1", "https://127.0.0.1/token", false},
+		{"ghcr.io/a/b:1", "https://localhost/token", false},
+		{"ghcr.io/a/b:1", "https://[fd00::1]/token", false},
+		{"ghcr.io/a/b:1", "https://ghcr.io/token", true},
+		{"ghcr.io/a/b:1", "https://auth.example.com/token", true},
+		{"10.0.0.5:5000/a/b:1", "https://10.0.0.5/token", true},
+	} {
+		var asked []string
+		c := fake(t, func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.Host)
+			if r.URL.Path == "/token" {
+				fmt.Fprint(w, `{"token":"tok"}`)
+				return
+			}
+			if r.Header.Get("Authorization") == "" {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="`+tc.realm+`"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Docker-Content-Digest", indexDig)
+		})
+		_, err := c.Digest(context.Background(), mustParse(t, tc.image))
+		if tc.ok && err != nil {
+			t.Errorf("%s with %s: %v", tc.image, tc.realm, err)
+		}
+		if !tc.ok && (!errors.Is(err, ErrAnswer) || len(asked) != 1) {
+			t.Errorf("%s with %s: %v after %q, want ErrAnswer and no token request", tc.image, tc.realm, err, asked)
+		}
+	}
+}
