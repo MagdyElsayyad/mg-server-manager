@@ -285,7 +285,7 @@ func TestActivitySignInAsksForCode(t *testing.T) {
 		ok           bool
 	}{
 		{`{"username":"admin","password":"x"}`, "Began to sign in: another step is needed", true},
-		{`{"username":"admin","password":"x","code":"000000"}`, "Failed to sign in", false},
+		{`{"username":"admin","password":"x","code":"000000"}`, "Gave the right password, but the two-factor code was refused", false},
 		{`{"username":"admin","password":"x","code":"123456"}`, "Signed in", true},
 		{`{"username":"admin","password":"wrong"}`, "Failed to sign in", false},
 	} {
@@ -570,5 +570,47 @@ func TestActivityDeeds(t *testing.T) {
 		if !found {
 			t.Errorf("no route %s", d.route)
 		}
+	}
+}
+
+// With the real two-factor sign-in: whoever has the password but not the code must stand
+// out from wrong passwords, also after strangers used up the hour's lines.
+func TestActivityTwoFactorSignIn(t *testing.T) {
+	r := newTFARig(t)
+	r.s.acts = newActivity(context.Background(), t.TempDir())
+	c, secret, _ := r.enable()
+	for i := range 100 {
+		r.signIn(fmt.Sprintf("192.0.2.%d", i), "wrong-password", "")
+	}
+	if a := r.signIn("198.51.100.9", testPass, r.wrong(secret)); a.code != http.StatusUnauthorized || !a.body.NeedCode {
+		t.Fatalf("wrong code: %d %s", a.code, a.raw)
+	}
+	r.signIn("203.0.113.1", testPass, "")
+	r.signIn("203.0.113.1", testPass, r.code(secret))
+	if a := r.call("203.0.113.1", c, "POST", "/api/2fa/disable", map[string]string{"password": testPass, "code": r.code(secret)}); a.code != http.StatusOK {
+		t.Fatalf("disable: %d %s", a.code, a.raw)
+	}
+	list := entries(t, r.s)
+	find := func(ip, action string) *audit.Entry {
+		for i := range list {
+			if list[i].IP == ip && list[i].Action == action {
+				return &list[i]
+			}
+		}
+		return nil
+	}
+	if e := find("198.51.100.9", "Gave the right password, but the two-factor code was refused"); e == nil || e.User != "admin" || e.OK || e.Status != http.StatusUnauthorized {
+		t.Errorf("the wrong code is not its own line: %+v", list)
+	}
+	if find("198.51.100.9", "Failed to sign in") != nil {
+		t.Error("the wrong code is also listed as a wrong password")
+	}
+	for _, action := range []string{"Switched two-factor sign-in on", "Started setting up two-factor sign-in", "Switched two-factor sign-in off", "Signed in"} {
+		if e := find("203.0.113.1", action); e == nil || !e.OK || e.User != "admin" {
+			t.Errorf("no %q in %+v", action, list)
+		}
+	}
+	if find("203.0.113.1", "Failed to sign in") != nil {
+		t.Errorf("an ordinary two-factor sign-in is listed as a failure: %+v", list)
 	}
 }

@@ -32,6 +32,12 @@ func (l *Log) AddRepeat(e Entry) { l.addRepeat(e, !e.OK) }
 // went well but did nothing yet, such as a sign-in waiting for its second step.
 func (l *Log) AddLimited(e Entry) { l.addRepeat(e, true) }
 
+// AddUnlimited is AddRepeat without the hourly limit whatever the outcome: for what only
+// someone who knows the password can cause, such as a wrong two-factor code. Strangers
+// who use up the hour must not hide it in the line that only counts. It is still folded
+// by address, and the sign-in and code limits bound how often it can happen.
+func (l *Log) AddUnlimited(e Entry) { l.addRepeat(e, false) }
+
 func (l *Log) addRepeat(e Entry, limited bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

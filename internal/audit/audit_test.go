@@ -254,3 +254,23 @@ func TestConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// What only someone with the password can cause is not hidden by strangers' lines.
+func TestUnlimitedAfterFlood(t *testing.T) {
+	l, now := testLog(t, DefaultMax)
+	for i := range 2 * hourLines {
+		*now = now.Add(time.Second)
+		l.AddRepeat(Entry{Action: "Failed to sign in", User: "unknown", IP: fmt.Sprintf("2001:db8::%x", i)})
+	}
+	l.AddLimited(Entry{Action: "limited", IP: "203.0.113.9", OK: true})
+	l.AddUnlimited(Entry{Action: "code refused", User: "admin", IP: "203.0.113.9"})
+	l.AddUnlimited(Entry{Action: "code refused", User: "admin", IP: "203.0.113.9"})
+	list, _ := page(t, l, Filter{Text: "203.0.113.9"})
+	if actions(list) != "code refused" {
+		t.Fatalf("got %q", actions(list))
+	}
+	l.Flush()
+	if list, _ := page(t, l, Filter{Text: "203.0.113.9"}); actions(list) != "code refused +1,code refused" {
+		t.Fatalf("after flush: %q", actions(list))
+	}
+}

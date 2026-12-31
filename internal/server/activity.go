@@ -72,6 +72,10 @@ var deeds = []deed{
 	{"PUT /api/security/cloudflare", "switch Cloudflare trust"},
 	{"POST /api/backup", "download a settings backup"},
 	{"POST /api/restore", restore},
+	{"POST /api/2fa/setup", "start setting up two-factor sign-in"},
+	{"POST /api/2fa/enable", "switch two-factor sign-in on"},
+	{"POST /api/2fa/recovery-codes", "make new two-factor recovery codes"},
+	{"POST /api/2fa/disable", "switch two-factor sign-in off"},
 
 	{"POST /containers/{container}/start", "start container {it}"},
 	{"POST /containers/{container}/stop", "stop container {it}"},
@@ -495,6 +499,13 @@ func (s *Server) recordSignIn(next http.Handler, w http.ResponseWriter, r *http.
 		asked := needCode && in.Username != "" && in.Code == "" && e.Status == http.StatusUnauthorized
 		if e.OK = asked || e.Status >= 200 && e.Status < 300; e.OK {
 			e.Action = "Began to sign in: another step is needed"
+		}
+		// A code was sent and refused: wrong, used already, or refused for a while. Only
+		// the right password gets this far, so it must not look like a wrong password.
+		if needCode && in.Username != "" && in.Code != "" {
+			e.Action = "Gave the right password, but the two-factor code was refused"
+			s.acts.log.AddUnlimited(e)
+			return
 		}
 		s.acts.log.AddLimited(e)
 	}()
