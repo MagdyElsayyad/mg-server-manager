@@ -346,6 +346,8 @@ type Store struct {
 	mu   sync.RWMutex
 	path string
 	st   State
+
+	tfaSaved []byte // twofactor.json as last written, nil while there is none
 }
 
 func Open(path string) (*Store, error) {
@@ -363,7 +365,11 @@ func Open(path string) (*Store, error) {
 	if err := json.Unmarshal(b, &s.st); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if s.st.Normalize() {
+	moved, err := s.loadTwoFactor()
+	if err != nil {
+		return nil, err
+	}
+	if s.st.Normalize() || moved {
 		if err := s.save(&s.st); err != nil {
 			return nil, err
 		}
@@ -394,11 +400,18 @@ func (s *Store) Update(fn func(*State) error) error {
 }
 
 func (s *Store) save(st *State) error {
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
+	prev := s.tfaSaved
+	if err := s.saveTwoFactor(st); err != nil {
 		return err
 	}
-	return WriteFileAtomic(s.path, b, 0o600)
+	b, err := json.MarshalIndent(withoutTwoFactor(st), "", "  ")
+	if err == nil {
+		err = WriteFileAtomic(s.path, b, 0o600)
+	}
+	if err != nil {
+		s.restoreTwoFactor(prev) // Update keeps the old state: the files must too
+	}
+	return err
 }
 
 func clone(st *State) State {

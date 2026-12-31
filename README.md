@@ -581,7 +581,7 @@ The gate holds the Docker socket, so **anyone who can sign in is effectively roo
 - You get 10 recovery codes, shown once. Each one works once in place of a code, for when the phone is lost. The gate keeps only their hashes. **New recovery codes** replaces them.
 - Every code works once. Wrong codes count toward the 8 tries per IP. After 10 wrong codes in a row from any addresses, codes from the app are refused for 15 minutes, and twice as long after each further wrong one, up to a day. Recovery codes still work then. Only someone who knows the password can cause this, so if it was not you, change the password.
 - Codes depend on the time: if a right code is refused, check the clocks of the phone and the server.
-- Changing the password in `.env` keeps two-factor on. Changing `GATE_ADMIN_USER` makes a new account, which starts without it. A settings backup does not carry it: after a restore on a new machine, turn it on again.
+- Changing the password in `.env` keeps two-factor on. Changing `GATE_ADMIN_USER` makes a new account, which starts without it. A settings backup does not carry it: after a restore on a new machine, turn it on again. It is kept in `twofactor.json` (mode 600) next to `state.json`. If an update is rolled back to a version from before two-factor sign-in, that version signs in with the password alone, and two-factor is on again after the next update.
 
 ### Locked out?
 
