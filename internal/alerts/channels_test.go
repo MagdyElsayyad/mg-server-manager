@@ -260,7 +260,11 @@ func TestCheckChannels(t *testing.T) {
 		{TelegramToken: testToken, TelegramChat: "-1001234567890"},
 		{TelegramToken: testToken, TelegramChat: "@example_channel"},
 		{NtfyURL: "https://ntfy.sh/my_topic-1"},
-		{NtfyURL: "http://203.0.113.5:8080/t/", NtfyToken: ntfyToken},
+		{NtfyURL: "http://203.0.113.5:8080/t/"},
+		{NtfyURL: "http://192.168.1.20:8080/t/", NtfyToken: ntfyToken},
+		{NtfyURL: "http://127.0.0.1/t", NtfyToken: ntfyToken},
+		{NtfyURL: "http://[fd00::5]/t", NtfyToken: ntfyToken},
+		{NtfyURL: "http://localhost:8080/t", NtfyToken: ntfyToken},
 	}
 	for _, a := range ok {
 		if err := CheckChannels(a); err != nil {
@@ -284,6 +288,10 @@ func TestCheckChannels(t *testing.T) {
 		{NtfyURL: "https://user:hunter2@ntfy.sh/topic"},
 		{NtfyURL: "https://ntfy.sh/topic?auth=hunter2"},
 		{NtfyURL: "https://ntfy.sh/topic", NtfyToken: "hunter2 x"},
+		// A token in clear text over the internet.
+		{NtfyURL: "http://ntfy.sh/topic", NtfyToken: "hunter2"},
+		{NtfyURL: "http://203.0.113.5:8080/t/", NtfyToken: "hunter2"},
+		{NtfyURL: "http://ntfy.lan/t", NtfyToken: "hunter2"},
 	}
 	for _, a := range bad {
 		err := CheckChannels(a)
@@ -376,5 +384,23 @@ func TestThresholdsHoldNoChannel(t *testing.T) {
 	b, _ := json.Marshal(Thresholds(a))
 	if strings.Contains(string(b), "SECRET") || !strings.Contains(string(b), `"cpuPct":70`) {
 		t.Fatalf("an agent would get %s", b)
+	}
+}
+
+// Settings that did not pass the form, as from a file, still keep a token off plain
+// http:// across the internet, and say so without the token.
+func TestNtfyTokenNotSentInClear(t *testing.T) {
+	srv, g := fakeService(t, http.StatusOK, `{"id":"abc"}`)
+	public := strings.Replace(srv.URL, "127.0.0.1", "ntfy.example.com", 1) + "/t"
+	err := ntfy(context.Background(), public, ntfyToken, "h", Event{Message: "x"})
+	if err == nil || !strings.Contains(err.Error(), "https://") || strings.Contains(err.Error(), ntfyToken) {
+		t.Fatalf("sent in clear: %v", err)
+	}
+	if g.path != "" {
+		t.Fatalf("a request went out: %+v", g)
+	}
+	// Loopback is this machine: allowed.
+	if err := ntfy(context.Background(), srv.URL+"/t", ntfyToken, "h", Event{Message: "x"}); err != nil || g.auth != "Bearer "+ntfyToken {
+		t.Fatalf("loopback: %v, Authorization %q", err, g.auth)
 	}
 }

@@ -79,7 +79,7 @@ func (c nodeCaller) Name(server string) string {
 	return server
 }
 
-// notifyDeploy sends a deploy's outcome through the alert webhook and email.
+// notifyDeploy sends a deploy's outcome through the alert channels.
 func (s *Server) notifyDeploy(server, msg string, ok bool) {
 	settings := s.st.Snapshot().Alerts
 	e := alerts.Event{T: time.Now(), Key: "deploy", State: "firing", Message: msg}

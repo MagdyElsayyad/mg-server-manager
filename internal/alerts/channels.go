@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -82,11 +83,33 @@ func CheckChannels(a store.AlertSettings) error {
 		}
 		return nil
 	}
-	_, _, err := splitNtfy(a.NtfyURL)
-	if err == nil && a.NtfyToken != "" && !ntfyTokenRe.MatchString(a.NtfyToken) {
-		err = errors.New("the ntfy access token must be one word without spaces, like tk_…")
+	return checkNtfy(a.NtfyURL, a.NtfyToken)
+}
+
+func checkNtfy(topicURL, token string) error {
+	if _, _, err := splitNtfy(topicURL); err != nil {
+		return err
 	}
-	return err
+	if token == "" {
+		return nil
+	}
+	if !ntfyTokenRe.MatchString(token) {
+		return errors.New("the ntfy access token must be one word without spaces, like tk_…")
+	}
+	if u, _ := url.Parse(topicURL); u.Scheme == "http" && !onLocalNetwork(u.Hostname()) {
+		return errors.New("an ntfy access token is sent only over https://, or over http:// to an IP address of this machine or the local network")
+	}
+	return nil
+}
+
+// onLocalNetwork reports whether host is an address that does not cross the internet:
+// there a token may go over http://, as to an ntfy next to the gate.
+func onLocalNetwork(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
 }
 
 func checkTelegram(token, chat string) error {
@@ -207,6 +230,10 @@ func telegram(ctx context.Context, token, chat, text string) error {
 }
 
 func ntfy(ctx context.Context, topicURL, token, host string, e Event) error {
+	// Settings restored from a file did not pass the form's checks.
+	if err := checkNtfy(topicURL, token); err != nil {
+		return err
+	}
 	root, topic, err := splitNtfy(topicURL)
 	if err != nil {
 		return err

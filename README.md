@@ -8,7 +8,7 @@ One small container to run Docker servers from the browser: the one it runs on, 
 - **Control containers:** start, stop, restart, remove, live logs and details, plus Docker disk clean-up.
 - **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself. **All domains** lists and edits the domains of every server in one place.
 - **Control nginx:** status, config test, reload, full `nginx -T` view and logs.
-- **Alerts** by webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, and certificates about to expire.
+- **Alerts** by webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, and certificates about to expire.
 - **Deploy apps from git:** pick a repository and the servers it runs on. The gate checks it out there and runs your deploy command (`docker compose up -d --build` by default), by hand, or on every push to the branch through a webhook or polling. See "Deploy apps from git".
 
 ## Footprint
@@ -306,7 +306,7 @@ Besides a webhook and email, the **Alerts** page can send to a Telegram chat and
 
 **ntfy**
 
-Enter the topic's address, such as `https://ntfy.sh/your-topic` or a topic on your own server. On the public ntfy.sh anyone who knows a topic can read it, so choose a name nobody can guess, or use a topic that needs an access token and enter that too. Problems are sent with high priority, "Resolved" with the default one.
+Enter the topic's address, such as `https://ntfy.sh/your-topic` or a topic on your own server. On the public ntfy.sh anyone who knows a topic can read it, so choose a name nobody can guess, or use a topic that needs an access token and enter that too. A token is sent only over `https://`, or over `http://` to an IP address on the gate's machine or local network (such as `http://192.168.1.20/alerts`). Problems are sent with high priority, "Resolved" with the default one.
 
 The tokens are kept on the core. The panel never shows them again, agents never get them, and the encrypted settings backup includes them. An ntfy token is sent only to the server you entered it for. To remove the Telegram token, empty the chat ID and save. To remove the ntfy token, empty the topic URL or tick **Forget the saved token**.
 
@@ -331,7 +331,7 @@ If `panel.example.com` is on Cloudflare, set its record to **DNS only** (grey cl
 
 One gate, the **core**, can control any number of other servers. Each of them runs **mg-server-gate-agent**, a small container with no UI and no sign-in. From the core you get everything you have on its own server: metrics, containers, logs, Docker clean-up, nginx, domains with Let's Encrypt, and alerts. Switch between servers with the **Server** menu at the top of the sidebar. The **Servers** page lists them all with CPU, memory, disk and online state.
 
-Alerts are set once, on the core's own **Alerts** page, and cover every server. The core gives each agent its thresholds, collects what each agent finds, and sends the alerts through its own webhook and email, naming the server. It also sends an alert when an agent stops answering for longer than the "For (minutes)" setting, and another when the agent answers again. An agent's own Alerts page shows its alerts and the limits it was given, but you can't change them there.
+Alerts are set once, on the core's own **Alerts** page, and cover every server. The core gives each agent its thresholds, collects what each agent finds, and sends the alerts through its own webhook, Telegram, ntfy and email, naming the server. It also sends an alert when an agent stops answering for longer than the "For (minutes)" setting, and another when the agent answers again. An agent's own Alerts page shows its alerts and the limits it was given, but you can't change them there.
 
 ```
 your browser ──► core (mg-server-gate) ──mutual TLS──► agent :<port>  (server 2)
@@ -501,7 +501,7 @@ push ─► webhook /hooks/<app> ─┐
 - An SSH git server's host key is pinned on first contact. GitHub's and GitLab's published keys are built in.
 - One deploy per folder at a time: two folders of one app on one server deploy side by side. A push that arrives during a deploy runs right after it, and only the newest one waits. **Cancel** stops a running deploy, and the **time limit** stops one that hangs.
 - **History** shows the last 10 deploys in that folder, with their logs. **Deploy again** on an older commit is a rollback.
-- Failed deploys, automatic deploys, and the first success after a failure are sent through the alert webhook and email (Alerts page).
+- Failed deploys, automatic deploys, and the first success after a failure are sent through the alert channels: webhook, Telegram, ntfy and email (Alerts page).
 - Deleting an app stops deploying it and clears its history. Its containers and folders stay on the servers. **Duplicate** copies the repository, access and shared variables, not the servers: add those to the copy in other folders.
 - Keep the core and its agents on the same version. An older agent still deploys, but it runs one deploy of an app at a time even across folders, and shows all of the app's runs in each folder's history.
 
@@ -646,7 +646,7 @@ Layout:
 - `internal/metrics`: `/proc` reader and the history ring buffers
 - `internal/nginx`: vhost templates, apply/test/rollback
 - `internal/certs`: ACME (HTTP-01) issuance and renewal
-- `internal/alerts`: rules, webhook and email
+- `internal/alerts`: rules, webhook, email, Telegram and ntfy
 - `internal/server`: the core's HTTP API, sign-in, and `/api/s/<server>/…` routing
 - `web/static`: the UI (plain ES modules, no build step), embedded in the binary
 

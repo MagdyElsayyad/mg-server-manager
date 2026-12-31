@@ -60,4 +60,23 @@ func TestBackupCarriesChannels(t *testing.T) {
 	if got := st.Snapshot().Alerts; got != want {
 		t.Fatalf("restored %+v", got)
 	}
+
+	// A file is held to the form's rules: these settings change nothing.
+	for name, bad := range map[string]map[string]any{
+		"a token in clear text":  {"ntfyURL": "http://ntfy.example.com/t", "ntfyToken": "tk_madeupfortests"},
+		"a bad Telegram token":   {"telegramToken": "nonsense", "telegramChat": "42"},
+		"a token without a chat": {"telegramToken": want.TelegramToken},
+	} {
+		plain := map[string]any{"kind": backupKind, "format": backupFormat,
+			"core": map[string]any{"alerts": bad}, "servers": map[string]any{}}
+		b, _ := json.Marshal(plain)
+		rec := do(h, c, http.MethodPost, "/api/restore", string(b))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "alert settings in the backup") ||
+			strings.Contains(rec.Body.String(), "madeupfortests") || strings.Contains(rec.Body.String(), "not-a-real-token") {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+		if got := st.Snapshot().Alerts; got != want {
+			t.Fatalf("%s: changed the settings to %+v", name, got)
+		}
+	}
 }

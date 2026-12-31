@@ -852,7 +852,7 @@ export function alerts(root, app) {
         h("div", { class: "grid grid-2" }, field("Bot token", f.telegramToken), field("Chat ID", f.telegramChat, "empty it to turn Telegram off and drop its token"))),
       h("fieldset", {}, h("legend", {}, "ntfy"),
         field("Topic URL", f.ntfyURL, "on ntfy.sh, anyone who knows the topic can read it: choose a name nobody can guess"),
-        field("Access token", f.ntfyToken, "only if the topic needs one"), forget),
+        field("Access token", f.ntfyToken, "only if the topic needs one. It is sent only over https://, or over http:// to a local IP address"), forget),
       h("fieldset", {}, h("legend", {}, "Email"),
         h("div", { class: "form-row" }, field("SMTP host", f.smtpHost), field("Port", f.smtpPort)),
         h("div", { class: "grid grid-2" }, field("Username", f.smtpUser), field("Password", f.smtpPass)),

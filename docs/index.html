@@ -409,7 +409,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
       <h2>Alerts</h2>
-      <p>By webhook (Slack, Discord, any JSON endpoint) or email: high CPU, memory or disk, crashed or unhealthy containers, expiring certificates.</p>
+      <p>By webhook (Slack, Discord, any JSON endpoint), Telegram, ntfy or email: high CPU, memory or disk, crashed or unhealthy containers, expiring certificates.</p>
     </div>
     <div class="feature">
       <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6H12a4 4 0 0 1 4 4v-.5"/></svg></div>
@@ -666,7 +666,7 @@ cd /opt/mg-server-gate &amp;&amp; sudo docker compose up -d</pre></div>
 <section class="doc" id="agents">
   <h2>Add more servers (agents)<a class="anchor" href="#agents">#</a></h2>
   <p>One gate, the <b>core</b>, can control any number of other servers. Each runs <b>mg-server-gate-agent</b>, a small container with no UI and no sign-in. From the core you get everything you have on its own server: metrics, containers, logs, Docker clean-up, nginx, domains with Let's Encrypt, and alerts. Switch servers with the <span class="ui">Server</span> menu at the top of the sidebar; the <span class="ui">Servers</span> page lists them all with CPU, memory, disk and online state.</p>
-  <p>Alerts are set once, on the core's <span class="ui">Alerts</span> page, and cover every server. The core gives each agent its thresholds, collects what each finds, and sends alerts through its own webhook and email, naming the server. It also alerts when an agent stops answering for longer than “For (minutes)”, and again when it answers. An agent's own Alerts page shows its alerts and limits, read-only.</p>
+  <p>Alerts are set once, on the core's <span class="ui">Alerts</span> page, and cover every server. The core gives each agent its thresholds, collects what each finds, and sends alerts through its own webhook, Telegram, ntfy and email, naming the server. It also alerts when an agent stops answering for longer than “For (minutes)”, and again when it answers. An agent's own Alerts page shows its alerts and limits, read-only.</p>
 <pre class="diagram">your browser ──► core (mg-server-gate) ──mutual TLS──► agent :&lt;port&gt;  (server 2)
                                         └─mutual TLS──► agent :&lt;port&gt;  (server 3)</pre>
   <p>The core connects to the agent, never the other way round. The agent's port answers only the core, behind three locks:</p>
@@ -899,7 +899,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <p>What is firing now, and recent events (fired and resolved). The last 500 are kept, also after a restart; on the core they come from all servers. The settings live on the core and apply to every server; an agent's page shows them with a link to change them.</p>
   <div class="cards">
     <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count); a certificate expiring within some days; a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
-    <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint) and email over SMTP, to one or more addresses. <span class="ui">Send test alert</span> tries both. Failed and automatic app deploys go the same way.</p></div>
+    <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint), a Telegram chat, an ntfy topic, and email over SMTP to one or more addresses. <span class="ui">Send test alert</span> tries every one you saved and names those that fail. Failed and automatic app deploys go the same way.</p></div>
   </div>
 </section>
 
