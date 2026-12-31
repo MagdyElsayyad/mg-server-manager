@@ -614,3 +614,51 @@ func TestActivityTwoFactorSignIn(t *testing.T) {
 		t.Errorf("an ordinary two-factor sign-in is listed as a failure: %+v", list)
 	}
 }
+
+// The uptime checks are named by their address, which a removed check no longer has.
+func TestActivityUptime(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	h, s, _ := activityServer(t, ctx)
+	_ = s.st.Update(func(st *store.State) error {
+		st.Uptime = &store.UptimeSettings{Checks: []store.UptimeCheck{
+			{ID: "dom1check", Kind: "domain", Server: "srv1", URL: "https://demo.example.com/"}}}
+		return nil
+	})
+	s.StartUptime(ctx)
+	c := login(t, h)
+	for _, x := range []struct {
+		method, path, body string
+		action, server     string
+	}{
+		{"POST", "/api/uptime/checks", `{"url":"https://status.example.com/health?key=secret-q"}`, "Added status.example.com/health to the uptime checks", ""},
+		{"POST", "/api/uptime/checks", `{"url":"ftp://status.example.com/"}`, "Tried to add an address to the uptime checks", ""},
+		{"POST", "/api/uptime/watch", `{"names":[]}`, "Tried to start watching domains and sites", ""},
+		{"PUT", "/api/uptime/checks/{new}", `{"mute":true}`, "Changed the uptime check of status.example.com/health", ""},
+		{"DELETE", "/api/uptime/checks/{new}", "", "Stopped watching status.example.com/health", ""},
+		{"DELETE", "/api/uptime/checks/{new}", "", "Tried to stop watching an address", ""},
+		{"DELETE", "/api/uptime/checks/dom1check", "", "Stopped watching demo.example.com", "srv1"},
+	} {
+		n := len(entries(t, s))
+		if strings.Contains(x.path, "{new}") {
+			id := ""
+			for _, v := range s.uptime.m.Status().Checks {
+				if v.Kind == "url" {
+					id = v.ID
+				}
+			}
+			if id == "" {
+				id = "gone1234"
+			}
+			x.path = strings.Replace(x.path, "{new}", id, 1)
+		}
+		do(h, c, x.method, x.path, x.body)
+		e := newestEntry(t, s, n)
+		if e.Action != x.action || e.Server != x.server || strings.Contains(e.Action, "secret") {
+			t.Errorf("%s %s: %+v", x.method, x.path, e)
+		}
+		if x.server == "srv1" && e.Name != "web-2" {
+			t.Errorf("server name: %+v", e)
+		}
+	}
+}

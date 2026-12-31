@@ -19,6 +19,7 @@ import (
 	"servergate/internal/audit"
 	"servergate/internal/fleet"
 	"servergate/internal/store"
+	"servergate/internal/uptime"
 )
 
 // ---- activity log -----------------------------------------------------------------
@@ -76,6 +77,10 @@ var deeds = []deed{
 	{"POST /api/2fa/enable", "switch two-factor sign-in on"},
 	{"POST /api/2fa/recovery-codes", "make new two-factor recovery codes"},
 	{"POST /api/2fa/disable", "switch two-factor sign-in off"},
+	{"POST /api/uptime/checks", addUptime},
+	{"POST /api/uptime/watch", "start watching domains and sites"},
+	{"PUT /api/uptime/checks/{check}", "change the uptime check of {it}"},
+	{"DELETE /api/uptime/checks/{check}", "stop watching {it}"},
 
 	{"POST /containers/{container}/start", "start container {it}"},
 	{"POST /containers/{container}/stop", "stop container {it}"},
@@ -111,6 +116,19 @@ var deeds = []deed{
 // openApp is the one read that is logged once per visit, not once per request: the
 // page asks again every few seconds.
 const openApp = "open app {it}, which shows its webhook secret"
+
+// addUptime names the address once it is saved: before that it is only in the body.
+const addUptime = "add {it} to the uptime checks"
+
+// uptimeName is a watched address as the Uptime page names it: host and path, without
+// the query, which may hold a key.
+func uptimeName(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Host + strings.TrimSuffix(u.EscapedPath(), "/")
+}
 
 // These answer 200 whatever came of them: finish reads the outcome in their answer.
 const (
@@ -259,8 +277,20 @@ func (s *Server) finish(e *audit.Entry, r *http.Request, do string, vars map[str
 	e.OK = e.Status >= 200 && e.Status < 400
 	done, answer := e.OK, rec.head.b // a test that finds a problem is done, but not OK
 	it, more := sub.it, ""
+	if do == addUptime {
+		it = "an address" // only in the body until it is saved
+	}
 	if e.OK {
 		switch do {
+		case addUptime:
+			if snap := s.st.Snapshot(); snap.Uptime != nil {
+				var newest time.Time
+				for _, c := range snap.Uptime.Checks {
+					if c.Kind == uptime.KindURL && !c.Created.Before(newest) {
+						newest, it = c.Created, uptimeName(c.URL)
+					}
+				}
+			}
 		case "add server {it}":
 			answerField(answer, "id", &e.Server)
 			answerField(answer, "name", &it)
@@ -380,7 +410,7 @@ var pathIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$`)
 func (s *Server) subject(ctx context.Context, vars map[string]string) (sub subject) {
 	snap := s.st.Snapshot()
 	sub.server = vars["sid"]
-	for _, k := range []string{"server", "app", "container", "domain", "name", "id"} {
+	for _, k := range []string{"server", "app", "check", "container", "domain", "name", "id"} {
 		if v := vars[k]; v != "" {
 			sub.it = v // shown when there is no name
 			break
@@ -404,6 +434,19 @@ func (s *Server) subject(ctx context.Context, vars map[string]string) (sub subje
 			sub.it = "a server of app " + a.Name
 			if t := a.Target(id); t != nil {
 				sub.server, sub.it = t.Server, t.Dir+" of app "+a.Name
+			}
+		}
+	case vars["check"] != "":
+		sub.it = "an address" // removed meanwhile, or never there: its ID tells nobody anything
+		if snap.Uptime == nil {
+			break
+		}
+		for _, c := range snap.Uptime.Checks {
+			if c.ID == vars["check"] {
+				sub.it = uptimeName(c.URL)
+				if c.Kind != uptime.KindURL { // a domain or site of one of the servers
+					sub.server = c.Server
+				}
 			}
 		}
 	case vars["container"] != "" && pathIDRe.MatchString(sub.it):
