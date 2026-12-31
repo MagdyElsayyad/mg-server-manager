@@ -366,7 +366,7 @@ your browser ──► core (mg-server-gate) ──mutual TLS──► agent :<p
                                         └─mutual TLS──► agent :<port>  (server 3)
 ```
 
-The core connects to the agent, never the other way round. The agent's port answers only the core:
+Normally the core connects to the agent. An agent the core cannot reach connects to the core instead (see "Agents behind NAT"), over the same mutual TLS. The agent's port answers only the core:
 
 1. **Address allowlist.** The agent closes every connection that doesn't come from the addresses you give at install (`-allow`), before reading a single byte.
 2. **Mutual TLS with pinned certificates.** The token carries the fingerprint of the core's certificate, so the agent accepts no other client. The core pins the agent's certificate the first time they talk. It accepts that certificate only after the agent proves it holds the token's secret for that exact certificate.
@@ -894,7 +894,7 @@ Layout:
 
 ## Known limits
 
-- The core connects to each agent, so every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`).
+- Every agent must be reachable from the core on its port (public IP with the allowlist, or a private network with `-bind`), unless it connects to the core itself (see "Agents behind NAT"), which needs one more port open on the core.
 - One admin account, with a password and optional two-factor codes (no passkeys).
 - Certificates proven through DNS, wildcards included, work only with DNS at Cloudflare, one token per server, and no `_acme-challenge` delegated with a CNAME.
 - Compose files are edited from the gate only for projects with a single file outside a git checkout, and projects are neither created nor taken down (see "Compose files").
