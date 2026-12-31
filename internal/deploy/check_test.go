@@ -147,8 +147,8 @@ func TestCheckScript(t *testing.T) {
 		limit    int
 		before   bool // take the snapshot first, as the runner does
 		ok       bool
-		last     string // the run's message
-		from, to int    // when it ends
+		last     string   // the run's message
+		from, to int      // when it ends
 		logs     string   // the container whose log is shown
 		skip     []string // other checkouts inside the app's folder
 	}{

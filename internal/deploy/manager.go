@@ -420,7 +420,7 @@ func (m *Manager) once(appID, target string, req request, tn *turn) (replaced bo
 	if spec.CheckUp > 0 {
 		spec.CheckSkip = NestedDirs(&snap, t)
 	}
-	limit :=time.Duration(max(t.TimeoutMin, 1)) * time.Minute
+	limit := time.Duration(max(t.TimeoutMin, 1)) * time.Minute
 
 	var run Run
 	var err error
