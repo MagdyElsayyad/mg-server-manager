@@ -35,6 +35,8 @@ type pm2Watch struct {
 	asking *pm2Answer // the question PM2 has not answered yet: one at a time
 	asked  time.Time  // the last question about an app that stayed away
 	sent   time.Time  // the last question of any kind
+
+	restored bool // the next look is the first one after a restart with an open alert
 }
 
 // pm2App is an app of PM2, or one worker of an app in cluster mode.
@@ -69,7 +71,9 @@ type pm2Answer struct {
 	err    error
 }
 
-func (w *pm2Watch) forget() { w.apps, w.asking, w.asked = nil, nil, time.Time{} }
+func (w *pm2Watch) forget() {
+	w.apps, w.asking, w.asked, w.restored = nil, nil, time.Time{}, false
+}
 
 func (w *pm2Watch) checkPM2(now time.Time, cond map[string]string) {
 	daemons, procs, ok := w.procs.Look()
@@ -118,14 +122,15 @@ func (w *pm2Watch) follow(daemons []pm2.Daemon, procs []metrics.PM2Proc, now tim
 			w.hurry(d)
 		}
 		// A title that changes while the app runs does not match a fresh process. When one
-		// process goes and one comes, they are still the same app.
+		// process goes and one comes, they are still the same app. After a restart of the
+		// gate every other app is new here too, so that says nothing.
 		var just []*pm2App
 		for _, a := range w.apps {
 			if a.daemon == d && a.gone.Equal(now) {
 				just = append(just, a)
 			}
 		}
-		if len(just) == 1 && len(left) == 1 {
+		if len(just) == 1 && len(left) == 1 && !w.restored {
 			just[0].name = ""
 			just[0].back(left[0], now)
 			continue
@@ -139,6 +144,7 @@ func (w *pm2Watch) follow(daemons []pm2.Daemon, procs []metrics.PM2Proc, now tim
 		}
 	}
 	w.reloaded(now)
+	w.restored = false
 }
 
 // hurry brings the next question forward for apps with an open alert that are gone: what d

@@ -33,6 +33,7 @@ type crashWatch struct {
 	list   func() ([]docker.Container, error)
 	ctrs   map[string]*ctrCrash // by container ID, those that started lately
 	looked time.Time            // when the list was last read
+	began  bool                 // the alerts from before a restart were taken over
 
 	pm2Watch
 }

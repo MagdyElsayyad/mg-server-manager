@@ -310,7 +310,7 @@ An app that crashes and is started again at once looks healthy most of the time.
 - An app that is broken from its first start, for example after a reboot or `pm2 update`, is **not** reported. In cluster mode each worker is counted on its own, so crashes spread over many workers can stay below the limit.
 - Why a PM2 app is gone, and what its name is, the gate asks PM2 in a short-lived container, at most one a minute. If that fails, it tries again after 5 minutes and then less and less often. Until PM2 answers, an open alert stays open, and an app that is gone without one is not reported. The same question is not repeated at once for an app that goes away again within an hour: the alert that PM2 gave up on it then comes 15 minutes late or, for an app that does this again and again, later.
 - For PM2 the reason for a restart is not known, so restarting an app yourself 5 times in 10 minutes counts, and so does a `cron_restart` every 2 minutes or less. With a sample interval above 2 minutes, only apps PM2 gave up on are found.
-- The counts are kept in memory: after the gate or an agent restarts, counting starts over. An app PM2 gave up on before that is not reported.
+- The counts are kept in memory: after the gate or an agent restarts, counting starts over. An app PM2 gave up on before that is not reported. An alert that was already open stays open, and its 15 quiet minutes start again.
 
 ## Give the gate its own address
 
@@ -652,7 +652,7 @@ Layout:
 - No wildcard certificates, because those need a DNS challenge.
 - Compose stacks are shown and their containers controlled, but compose files are not edited from the gate.
 - App deploy commands run in the runner container with the host's Docker, not in a host shell. Bitbucket webhooks are not supported (use polling).
-- Alert history is kept in memory and clears on restart. Metric history survives restarts.
+- Alert history keeps the last 500 events (on the core: of all servers together), without the results of deploys. Metric history and alert history survive restarts.
 
 ## Contributing
 
