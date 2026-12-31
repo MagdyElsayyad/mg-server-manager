@@ -61,6 +61,7 @@ func (d Domain) Primary() string {
 type AlertSettings struct {
 	CPUPct        float64 `json:"cpuPct"`
 	MemPct        float64 `json:"memPct"`
+	MemGrowth     bool    `json:"memGrowth,omitempty"`
 	DiskPct       float64 `json:"diskPct"`
 	ForMinutes    int     `json:"forMinutes"`
 	ContainerDown bool    `json:"containerDown"`
@@ -73,6 +74,10 @@ type AlertSettings struct {
 	SMTPPass      string  `json:"smtpPass"`
 	SMTPFrom      string  `json:"smtpFrom"`
 	SMTPTo        string  `json:"smtpTo"`
+	TelegramToken string  `json:"telegramToken,omitempty"`
+	TelegramChat  string  `json:"telegramChat,omitempty"` // a chat's number, or a public @name
+	NtfyURL       string  `json:"ntfyURL,omitempty"`      // https://server/topic
+	NtfyToken     string  `json:"ntfyToken,omitempty"`    // only for a topic that needs one
 }
 
 func DefaultAlerts() AlertSettings {
@@ -170,6 +175,10 @@ type AppTarget struct {
 	// PeaksWhileDeploying keeps recording the server's peaks during a deploy. Off, the
 	// default, a deploy's own load does not count as a peak.
 	PeaksWhileDeploying bool `json:"peaksWhileDeploying,omitempty"`
+
+	// CheckUp is how many seconds a deploy waits for the app's containers to come up
+	// before it counts as failed. 0, the default, trusts the command's exit code.
+	CheckUp int `json:"checkUp,omitempty"`
 }
 
 // AppRunRef is what the core remembers of the latest deploy on one server.
@@ -181,6 +190,9 @@ type AppRunRef struct {
 	Trigger  string    `json:"trigger,omitempty"`
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
+	// Unchecked: the deploy asked for the check that the app came up, and the server
+	// was too old to run it.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 func (s *State) App(id string) *App {

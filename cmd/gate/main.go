@@ -66,8 +66,10 @@ func run() error {
 	col := metrics.NewCollector(metrics.NewHostReader(cfg.HostProc, cfg.HostRoot), dc, cfg.SampleInterval,
 		filepath.Join(cfg.DataDir, "metrics.json.gz"))
 	al := alerts.New(st, col)
+	al.Start(ctx, filepath.Join(cfg.DataDir, "alerts.json"))
 	alerts.SetHostname(func() string { return col.Latest().Hostname })
 	col.OnSample = al.Evaluate
+	al.WatchCrashes(dc)
 	apply := func(ctx context.Context) error { return ng.Apply(ctx, st.Snapshot().Domains) }
 	cm := certs.New(cfg, st, apply, ng.CertPaths)
 
