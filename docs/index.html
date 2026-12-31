@@ -829,7 +829,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
   <p>Every container, grouped by compose project, with state and health, CPU, memory, ports and the domains that point at it. Filter by name or image, or show only running or stopped ones.</p>
   <ul>
     <li><span class="ui">Start</span>, <span class="ui">Stop</span>, <span class="ui">Restart</span>. Stopping or restarting a container that serves domains asks first and names them.</li>
-    <li><span class="ui">Logs</span>: the last 200, 1000 or 5000 lines, followed live, with or without timestamps.</li>
+    <li><span class="ui">Logs</span>: the last 200, 1000 or 5000 lines, followed live, with or without timestamps. <span class="ui">Filter lines</span> shows only the lines with a text, in any case, and highlights it; <kbd>Esc</kbd> clears it.</li>
     <li><span class="ui">Details</span>: created and started times, restart policy and count, health, networks and IPs, exposed ports, mounts, its CPU and memory over 1 or 24 hours, and its <b>Peak usage</b>: the highest CPU, memory and network moments in the last hour, 6 hours, 24 hours or 7 days. <span class="ui">Clear peaks</span> there starts that container over; the one at the top of the page does it for every container on the server.</li>
     <li><span class="ui">Remove</span> on a stopped container deletes it and keeps its volumes and image. The gate, its agent and its nginx can't be stopped or removed from here.</li>
   </ul>
@@ -892,7 +892,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><span class="ui">Test config</span> runs <code>nginx -t</code> and shows the output.</li>
     <li><span class="ui">Re-apply and reload</span> writes every gate vhost again and reloads nginx.</li>
     <li><span class="ui">Load full config</span> shows <code>nginx -T</code>, every file nginx uses, with a line filter that keeps each file's name.</li>
-    <li><span class="ui">Open nginx logs</span>: access and error logs, followed live.</li>
+    <li><span class="ui">Open nginx logs</span>: access and error logs, followed live, with the same line filter.</li>
   </ul>
 
   <h3 id="page-alerts">Alerts<a class="anchor" href="#page-alerts">#</a></h3>

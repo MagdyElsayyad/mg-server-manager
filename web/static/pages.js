@@ -2,10 +2,11 @@ import { h, icon } from "./dom.js";
 import { createChart } from "./chart.js";
 import {
   api, node, nodeOf, nodePath, href, current, ApiError, bytes, rate, pct, duration, ago, daysLeft, toast, fail, busy, confirmDialog, drawer, badge,
-  empty, field, check, meter, poll, streamInto,
+  empty, field, check, meter, poll,
 } from "./lib.js";
 import { peaksCard, containerPeaks, clearContainerPeaks } from "./peaks.js";
 import { serverApps } from "./apps.js";
+import { logView } from "./logfilter.js";
 
 const RANGES = [["1h", "1 hour"], ["6h", "6 hours"], ["24h", "24 hours"], ["168h", "7 days"]];
 
@@ -195,8 +196,6 @@ export function containers(root) {
 
   return poll(load, 15000);
 }
-
-import { logView } from "./logfilter.js";
 
 export function showLogs(path, name) {
   const log = logView(`Logs for ${name}`);

@@ -8,7 +8,7 @@ const MAX_MARKS = 5000; // highlights per draw: one letter can match a million t
 // one that is still being written.
 // Every line has a number that never changes, so a view knows what is new and what is gone.
 export class LogLines {
-  constructor(maxLines = MAX_LINES, maxChars = 16e6, maxLine = 1e5) {
+  constructor(maxLines = MAX_LINES, maxChars = 4e6, maxLine = 1e5) {
     Object.assign(this, { maxLines, maxChars, maxLine, lines: [], first: 0, chars: 0, rest: "" });
   }
   get end() { return this.first + this.lines.length; }
