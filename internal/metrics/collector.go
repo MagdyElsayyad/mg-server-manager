@@ -158,11 +158,14 @@ type Collector struct {
 	peaks      Peaks
 	ctrPeaks   map[string]*ctrPeaks // by container name
 	growth     growState
+	svcCPU     map[string]svcMark // by service name, for the picked ones
 	// OnSample runs after each host sample, outside the lock (alerts hook in here).
 	OnSample func()
 	// PeaksPaused, when set, is asked before a new peak is recorded; true drops it.
 	// Set it before Run.
 	PeaksPaused func(context.Context) bool
+	// ServicesShown, when set, names the services to measure. Set it before Run.
+	ServicesShown func() []string
 }
 
 func NewCollector(h *HostReader, dc *docker.Client, interval time.Duration, path string) *Collector {
@@ -215,6 +218,7 @@ func (c *Collector) Run(ctx context.Context) {
 func (c *Collector) sampleHost(ctx context.Context, now time.Time) {
 	s := c.host.Sample(now)
 	procs := c.procs.Sample()
+	c.sampleServices(now, s.CPUs)
 	p := Point{T: s.T, V: []float64{s.CPU, s.MemPct, float64(s.MemUsed), float64(s.SwapUsed), s.Load1,
 		s.NetRx, s.NetTx, s.DiskRead, s.DiskWrite, s.DiskPct}}
 	c.mu.Lock()

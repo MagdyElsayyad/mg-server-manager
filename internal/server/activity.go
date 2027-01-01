@@ -93,6 +93,7 @@ var deeds = []deed{
 	{"DELETE /metrics/containers/peaks", "clear the recorded peaks of every container"},
 	{"DELETE /metrics/container/{name}/peaks", "clear the recorded peaks of container {it}"},
 	// The app's name is only in the body, which is never read here.
+	{"PUT /services", "change which services are shown"},
 	{"POST /pm2/{daemon}/{id}/start", "start PM2 app number {it}"},
 	{"POST /pm2/{daemon}/{id}/stop", "stop PM2 app number {it}"},
 	{"POST /pm2/{daemon}/{id}/restart", "restart PM2 app number {it}"},

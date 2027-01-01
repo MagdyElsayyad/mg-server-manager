@@ -8,6 +8,7 @@ import { apps } from "./apps.js";
 import { activity } from "./activity.js";
 import { storage } from "./storage.js";
 import { memory } from "./memory.js";
+import { services } from "./services.js";
 import { backups } from "./backups.js";
 
 const root = document.getElementById("app");
@@ -17,6 +18,7 @@ const NODE_ROUTES = {
   overview: ["Overview", pages.overview],
   containers: ["Containers", pages.containers],
   memory: ["Memory", memory],
+  services: ["Services", services],
   storage: ["Storage", storage],
   backups: ["Backups", backups],
   domains: ["Domains", pages.domains],

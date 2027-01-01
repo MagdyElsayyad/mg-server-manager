@@ -116,6 +116,9 @@ type State struct {
 
 	// Database backups of this server's own containers.
 	DBBackup *DBBackup `json:"dbBackup,omitempty"`
+
+	// The system services shown on this server's Services page.
+	Services []string `json:"services,omitempty"`
 }
 
 // App is a git repository deployed to servers: the core clones or pulls it on each

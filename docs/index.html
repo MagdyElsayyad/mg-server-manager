@@ -311,6 +311,7 @@ footer.end { margin-top: 72px; padding-top: 22px; border-top: 1px solid var(--bo
     <a class="sub" href="#page-overview">Overview</a>
     <a class="sub" href="#page-containers">Containers</a>
     <a class="sub" href="#page-memory">Memory</a>
+    <a class="sub" href="#page-services">Services</a>
     <a class="sub" href="#page-storage">Storage &amp; clean-up</a>
     <a class="sub" href="#page-domains">Domains</a>
     <a class="sub" href="#page-nginx">Nginx</a>
@@ -867,6 +868,16 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><b>System services</b> are not controlled. Opening one shows the <code>systemctl restart</code> command to run on the server, except for core services such as Docker and SSH, a user's own services, and unusual names.</li>
   </ul>
   <p>An agent on an older version can't show this page, or its suggestions and buttons: update it from <span class="ui">Servers</span> first.</p>
+
+  <h3 id="page-services">Services<a class="anchor" href="#page-services">#</a></h3>
+  <p>The systemd services you pick with <span class="ui">Choose services</span>: whether each one is running, its CPU (a share of the whole server), its memory now and its memory limit. The choice is kept for each server. PM2's own services are left out, because <span class="ui">Memory</span> lists PM2 apps one by one.</p>
+  <ul>
+    <li><b>It only looks.</b> The gate has no access to systemd. It reads the cgroup files and unit files through the read-only mount of the host's root, so services can't be started, stopped or restarted, and their logs aren't shown.</li>
+    <li><b>Running</b> means the service has processes now. One that runs once and exits shows as not running, and a failed one looks the same as a stopped one.</li>
+    <li><b>Containers</b> a service starts in Docker are not part of its figures.</li>
+    <li><b>Users' own services</b> (<code>systemctl --user</code>) are not listed.</li>
+    <li>It needs cgroup v2. An agent on an older version can't show this page: update it first.</li>
+  </ul>
 
   <h3 id="page-storage">Storage<a class="anchor" href="#page-storage">#</a></h3>
   <p>Where the server's disk goes: totals, the biggest items (images, volumes, logs, container layers, build cache), each container's own data (layer, log and volumes, plus its image), and every volume and image by size. <span class="ui">Scan folders</span> sizes the host's folders two levels deep; it reads the whole disk, so it can take a minute, and stops after 2 minutes.</p>
