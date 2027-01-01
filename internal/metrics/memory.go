@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -56,6 +57,11 @@ type MemGroup struct {
 	Shared uint64    `json:"shared"` // memory its processes share, counted once
 	Count  int       `json:"count"`
 	Procs  []MemProc `json:"procs"` // largest first, at most maxGroupProcs
+
+	// Owner is the user whose own Docker runs this container: the gate's Docker does not
+	// know it, so it has no name here and nothing can be done to it.
+	Owner    string `json:"owner,omitempty"`
+	ownerUID string
 }
 
 // MemReport splits the host's memory. Containers, Programs, Shared, Kernel and Other make
@@ -131,6 +137,8 @@ func readMemory(h *HostReader, proc string, names map[string]string, self string
 	m := h.meminfo()
 	var s HostSample
 	h.mem(&s)
+
+	h.nameOwners(groups)
 
 	rep := MemReport{Total: s.MemTotal, Used: s.MemUsed, SwapUsed: s.SwapUsed, SwapTotal: s.SwapTotal, Groups: groups,
 		Pressure: memPressure(h.read("pressure/memory")), OOMKills: oomKills(h.read("vmstat")), PM2: daemons}
@@ -208,6 +216,8 @@ func (r *ProcReader) memGroups(names map[string]string, self string) ([]MemGroup
 			g.Name = id[:12]
 			if nm, ok := names[id]; ok {
 				g.Name = nm
+			} else {
+				g.ownerUID = userManager(cg)
 			}
 			g.Self = self != "" && g.Name == self
 		} else if selfCgroup != "" && string(cg) == selfCgroup {
@@ -395,6 +405,43 @@ func cgroupUnit(b []byte) (kind, name string) {
 		}
 	}
 	return "", ""
+}
+
+// userManager is the user id in "user@<uid>.service", the systemd that runs a user's own
+// units: a rootless Docker and its containers are below it.
+func userManager(b []byte) string {
+	for seg := range strings.SplitSeq(strings.TrimSpace(string(b)), "/") {
+		if v, ok := strings.CutPrefix(seg, "user@"); ok {
+			if uid, ok := strings.CutSuffix(v, ".service"); ok {
+				if _, err := strconv.ParseUint(uid, 10, 32); err == nil {
+					return uid
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// nameOwners gives containers of a user's own Docker that user's name.
+func (h *HostReader) nameOwners(groups []MemGroup) {
+	var names map[string]string
+	for i := range groups {
+		g := &groups[i]
+		if g.ownerUID == "" {
+			continue
+		}
+		if names == nil {
+			names = map[string]string{}
+			b, _ := os.ReadFile(filepath.Join(h.root, "etc/passwd"))
+			for line := range strings.Lines(string(b)) {
+				if f := strings.Split(line, ":"); len(f) > 2 && f[0] != "" {
+					names[f[2]] = f[0]
+				}
+			}
+		}
+		// A user from a directory service is not in the file.
+		g.Owner = cmp.Or(names[g.ownerUID], "user "+g.ownerUID)
+	}
 }
 
 // unescapeUnit undoes systemd's \xNN escapes ("my\x2dapp" is "my-app").

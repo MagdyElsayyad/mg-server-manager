@@ -242,3 +242,44 @@ func TestParseStatusOldKernel(t *testing.T) {
 		t.Errorf("got %+v %v", p, ok)
 	}
 }
+
+// A rootless Docker's containers are below its user's systemd, and the gate's own Docker
+// does not know them.
+func TestMemoryOfAnotherUsersDocker(t *testing.T) {
+	a, b, own := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	rootless := func(uid, id string) string {
+		return "/../../user.slice/user-" + uid + ".slice/user@" + uid + ".service/user.slice/docker-" + id + ".scope"
+	}
+	proc := writeProc(t, meminfoMB("MemTotal", 8000, "MemAvailable", 4000, "SwapTotal", 4000, "SwapFree", 3000), []fakeProc{
+		{pid: 10, name: "postgres", uid: 232000, cgroup: rootless("100", a), anon: 50, swap: 600},
+		{pid: 11, name: "redis", uid: 300000, cgroup: rootless("1234", b), anon: 20},
+		{pid: 12, name: "nginx", cgroup: "/../docker-" + own + ".scope", anon: 10},
+	})
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "etc/passwd"), []byte("jobs:x:100:105::/var/lib/jobs:/bin/false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := readMemory(NewHostReader(proc, root), proc, map[string]string{own: "web"}, "")
+	got := map[string]string{}
+	for _, g := range rep.Groups {
+		if g.Kind != "container" {
+			t.Errorf("%s is a %s, not a container", g.Name, g.Kind)
+		}
+		got[g.Name] = g.Owner
+	}
+	want := map[string]string{a[:12]: "jobs", b[:12]: "user 1234", "web": ""}
+	for name, owner := range want {
+		if got[name] != owner {
+			t.Errorf("owner of %s = %q, want %q (%v)", name, got[name], owner, got)
+		}
+	}
+	// Nothing here can restart a container that another Docker runs.
+	for _, tip := range memTips(&rep, nil) {
+		if tip.Rule == "swapped" {
+			t.Errorf("tip to restart %v", tip.Groups)
+		}
+	}
+}

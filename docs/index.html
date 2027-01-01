@@ -858,6 +858,7 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <li><b>Lower than on Containers.</b> This page counts what each program holds for itself. <span class="ui">Containers</span> also counts files a container has read recently, so its numbers are usually higher.</li>
     <li><b>Programs that fork workers</b>, such as PHP-FPM or Gunicorn, can show more than they really use, because memory the workers still share is counted once for each of them.</li>
     <li><b>Command lines</b> are shown as the programs were started, so a password passed as an argument can be read here by whoever is signed in.</li>
+    <li><b>Containers of another user's Docker or Podman</b>, such as a rootless one, show as <i>user · container id</i>. The gate's Docker does not know them, so it has no name or buttons for them.</li>
   </ul>
   <h4 id="memory-actions">Acting on what uses it</h4>
   <ul>
