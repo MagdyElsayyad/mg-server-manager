@@ -62,6 +62,7 @@ func New(ctx context.Context, d Deps) *Node {
 	if n.col != nil {
 		// Before the caller starts the collector, so it is never read while being set.
 		n.col.PeaksPaused = n.runs.PeaksPaused
+		n.col.ServicesShown = func() []string { return n.st.Snapshot().Services }
 	}
 	go n.collectUpdate()
 	go n.runs.Run(ctx)
@@ -103,6 +104,10 @@ func (s *Node) Handler() http.Handler {
 	m.HandleFunc("GET /targets", s.getTargets)
 	m.HandleFunc("GET /images/updates", s.getImageUpdates)
 	m.HandleFunc("POST /images/check", s.postImageCheck)
+
+	// systemd services on the host, to look at only
+	m.HandleFunc("GET /services", s.getServices)
+	m.HandleFunc("PUT /services", s.putServices)
 
 	// PM2 apps on the host
 	m.HandleFunc("GET /pm2", s.getPM2)

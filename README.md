@@ -4,7 +4,7 @@
 
 One small container to run Docker servers from the browser: the one it runs on, plus any number of others through **mg-server-gate-agent** (see "Add more servers").
 
-- **Monitor** the host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history. The **Memory** page shows where a server's memory goes: containers, PM2 apps, services and their processes, the kernel, file cache and swap. It also suggests what to do, and can restart, stop, start and delete containers and PM2 apps, or give a container a memory limit.
+- **Monitor** the host (CPU, memory, disk, network, disk I/O) and every container, with 7 days of history. The **Memory** page shows where a server's memory goes: containers, PM2 apps, services and their processes, the kernel, file cache and swap. It also suggests what to do, and can restart, stop, start and delete containers and PM2 apps, or give a container a memory limit. The **Services** page shows the systemd services you pick: whether they run, their CPU, memory and memory limit. It only looks.
 - **Control containers:** start, stop, restart, remove, live logs and details, plus Docker disk clean-up.
 - **Connect domains to apps:** pick a container (or a host port or internal address) and a port. The gate writes the nginx vhost, checks it with `nginx -t`, reloads nginx, and gets a Let's Encrypt certificate that renews by itself. **All domains** lists and edits the domains of every server in one place.
 - **Control nginx:** status, config test, reload, full `nginx -T` view and logs.
