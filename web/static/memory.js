@@ -100,7 +100,7 @@ export function memory(root) {
     return null;
   }
 
-  const nameOf = g => g.kind === "pm2" ? appOf(g)?.name || g.name : g.name;
+  const nameOf = g => g.kind === "pm2" ? appOf(g)?.name || g.name : g.owner ? `${g.owner} · container ${g.name}` : g.name;
 
   // ---- actions -------------------------------------------------------------------
 
@@ -132,7 +132,7 @@ export function memory(root) {
 
   // What can be done to a group: { restart, stop, limit }, or null for nothing.
   function actionsOf(g) {
-    if (g.self) return null;
+    if (g.self || g.owner) return null;
     if (g.kind === "container") {
       const c = ctrs.get(g.name);
       return c ? { restart: () => ctrAction(c, "restart"), stop: () => ctrAction(c, "stop"), limit: () => limitDrawer(c, g) } : null;
@@ -252,7 +252,7 @@ export function memory(root) {
     const toggle = h("button", { class: "ghost sm mem-toggle", type: "button", "data-key": g.id, "aria-expanded": String(isOpen), "aria-label": `Processes of ${name}`,
       onclick: () => { isOpen ? open.delete(g.id) : open.add(g.id); render(); } }, `${g.count} process${g.count > 1 ? "es" : ""}`, h("span", { "aria-hidden": "true" }, isOpen ? "▾" : "▸"));
     const restarts = g.kind === "pm2" ? appOf(g)?.restarts : 0;
-    const note = [KIND[g.kind] || g.kind, g.self ? (current.id === "local" ? "this gate" : "the agent") : null, g.limit ? `limit ${bytes(g.limit)}` : null,
+    const note = [g.owner ? `Container in ${g.owner}'s own Docker or Podman, which the gate cannot control` : KIND[g.kind] || g.kind, g.self ? (current.id === "local" ? "this gate" : "the agent") : null, g.limit ? `limit ${bytes(g.limit)}` : null,
       restarts ? `restarted ${restarts} time${restarts > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ");
     const rows = [h("tr", {}, h("td", {}, h("div", { class: "cell-main" }, h("span", { class: "mem-name" }, name), " ", toggle), h("div", { class: "cell-sub" }, note)), cells(g.mem, g.swap),
       h("td", {}, act ? h("div", { class: "actions" }, act.limit ? iconBtn("gauge", "Set memory limit", name, "", act.limit) : null,

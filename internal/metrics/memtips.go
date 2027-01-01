@@ -69,7 +69,7 @@ func memTips(r *MemReport, stats map[string]CtrSample) []MemTip {
 			tips[len(tips)-1].Growth = &grown
 			growing++
 		}
-		restartable := (g.Kind == "container" || g.Kind == "pm2") && !g.Self
+		restartable := (g.Kind == "container" || g.Kind == "pm2") && !g.Self && g.Owner == ""
 		if restartable && g.Swap >= tipSwapped && g.Swap > g.Mem && swapped < maxSwapTips {
 			add("swapped", "info", float64(g.Swap), g.ID)
 			swapped++
