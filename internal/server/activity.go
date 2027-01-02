@@ -71,6 +71,8 @@ var deeds = []deed{
 	{"DELETE /api/apps/{app}/targets/{target}", "remove {it}"},
 	{"PUT /api/security/allowlist", "change the allowlist"},
 	{"PUT /api/security/cloudflare", "switch Cloudflare trust"},
+	{"PUT /api/telegram-bot", "switch the Telegram bot on, with a new PIN"},
+	{"DELETE /api/telegram-bot", "switch the Telegram bot off"},
 	{"POST /api/backup", "download a settings backup"},
 	{"POST /api/restore", restore},
 	{"POST /api/2fa/setup", "start setting up two-factor sign-in"},

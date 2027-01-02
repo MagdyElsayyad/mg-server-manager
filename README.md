@@ -327,6 +327,17 @@ Enter the topic's address, such as `https://ntfy.sh/your-topic` or a topic on yo
 
 The tokens are kept on the core. The panel never shows them again, agents never get them, and the encrypted settings backup includes them. An ntfy token is sent only to the server you entered it for. To remove the Telegram token, empty the chat ID and save. To remove the ntfy token, empty the topic URL or tick **Forget the saved token**.
 
+## Telegram bot: storage and cleanup
+
+The same bot can answer you. Set up Telegram alerts with **your own chat** as the chat ID (a number without a minus sign), then on the **Alerts** page, under **Telegram bot**, choose a PIN of 6 to 12 digits and enter your password.
+
+- `/storage`, or the **Storage details** button under a disk alert, shows what takes a server's disk: images, volumes, logs, build cache, the biggest containers and volumes, and, on request, the largest folders.
+- **Clean up** asks for the PIN, then removes the server's unused build cache and its untagged images (one pulled only by digest has no tag either). Nothing a container uses, no volume and no tagged image is removed, and logs are left alone.
+
+The gate asks Telegram for new messages, so it needs no address that Telegram can reach. The bot answers only your chat: messages and button presses from anyone else get no reply, and it stays off for a group or channel. The bot deletes the message with your PIN, allows five tries in 15 minutes, and a cleanup waits two minutes for it. The PIN passes through Telegram's servers, so don't reuse your password. The PIN is not part of the settings backup, and changing the alerts' chat ID, from the form or by restoring a backup, switches the bot off until you set a PIN again.
+
+Give each gate its own bot: Telegram delivers a bot's messages to one reader only.
+
 ## High traffic
 
 - nginx reuses its connections to your app. For a container or a host name this needs nginx 1.27.3 or newer; for an IP or a host port, 1.15.3. An older nginx opens a new connection for each request.

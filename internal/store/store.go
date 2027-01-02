@@ -81,6 +81,15 @@ type AlertSettings struct {
 	NtfyToken     string  `json:"ntfyToken,omitempty"`    // only for a topic that needs one
 }
 
+// BotSettings switches the Telegram bot on for one private chat.
+type BotSettings struct {
+	// PINHash is the bcrypt hash of the PIN the bot asks for before it deletes anything.
+	PINHash string `json:"pinHash"`
+	// Chat is the chat the PIN was set for. The bot stops when the alerts go elsewhere,
+	// so changing that chat does not hand the bot over.
+	Chat string `json:"chat"`
+}
+
 func DefaultAlerts() AlertSettings {
 	return AlertSettings{CPUPct: 90, MemPct: 90, DiskPct: 85, ForMinutes: 5, ContainerDown: true,
 		CertDays: 14, CooldownMin: 60, SMTPPort: 587}
@@ -97,6 +106,10 @@ type State struct {
 
 	// Access to the DNS host, for certificates proven through DNS (Domain.DNS).
 	DNS *DNSSettings `json:"dns,omitempty"`
+
+	// Core only: the Telegram bot that answers and cleans up. Not part of the settings
+	// backup: a restored gate starts with it off.
+	Bot *BotSettings `json:"bot,omitempty"`
 
 	// Core only: the gate's domain is proxied through Cloudflare (set in Settings).
 	TrustCloudflare bool `json:"trustCloudflare,omitempty"`
@@ -402,6 +415,11 @@ func (s *Store) Update(fn func(*State) error) error {
 	next := clone(&s.st)
 	if err := fn(&next); err != nil {
 		return err
+	}
+	// The bot's PIN was set for one chat. Once the alerts leave it, from the form or a
+	// restored backup, that ends: coming back needs the password again.
+	if next.Bot != nil && (next.Bot.Chat != next.Alerts.TelegramChat || next.Alerts.TelegramToken == "") {
+		next.Bot = nil
 	}
 	if err := s.save(&next); err != nil {
 		return err

@@ -917,6 +917,15 @@ sudo docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E 'mg-agent-nginx|mg-se
     <div class="card"><h3>When to alert</h3><p>CPU, memory or disk above a percentage for some minutes; a container that crashes, restart-loops or turns unhealthy (ones you stop from the gate don't count), or a container or PM2 app that restarts 5 times in 10 minutes (Resolved after 15 minutes without a restart); a container whose memory keeps growing (off by default, the same check as the tip on the Memory page); a certificate expiring within some days (it renews when a third of its lifetime is left, 30 days of 90 or 15 of 45, so keep this lower to hear only of failed renewals); a server that stops answering. Set a threshold to 0 to turn it off, and <i>Repeat at most every</i> to limit repeats.</p></div>
     <div class="card"><h3>Where to send</h3><p>A webhook (Slack, Discord, Mattermost or any JSON endpoint), a Telegram chat, an ntfy topic, and email over SMTP to one or more addresses. <span class="ui">Send test alert</span> tries every one you saved and names those that fail. Failed and automatic app deploys go the same way.</p></div>
   </div>
+
+  <h4 id="telegram-bot">Telegram bot</h4>
+  <p>With your own chat as the Telegram chat ID, <span class="ui">Telegram bot</span> on this page lets the bot answer you: choose a PIN of 6 to 12 digits and enter your password.</p>
+  <ul>
+    <li><b>Storage.</b> <code>/storage</code>, or the button under a disk alert, shows what takes a server's disk, and on request its largest folders.</li>
+    <li><b>Cleanup.</b> After the PIN it removes the unused build cache and untagged images (one pulled only by digest has no tag either). No volume, tagged image or anything a container uses is removed.</li>
+    <li><b>Who it answers.</b> Your chat only. It stays off for a group or channel, and switches off when the chat ID changes.</li>
+    <li>The PIN passes through Telegram, so don't use your password. The bot deletes that message and allows five tries in 15 minutes. Give each gate its own bot.</li>
+  </ul>
 </section>
 
 <section class="doc" id="panel-settings">

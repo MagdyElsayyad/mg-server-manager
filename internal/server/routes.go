@@ -47,6 +47,9 @@ func (s *Server) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/uptime/checks/{id}", s.authed(s.deleteUptimeCheck))
 
 	// the gate itself
+	m.HandleFunc("GET /api/telegram-bot", s.authed(s.getTelegramBot))
+	m.HandleFunc("PUT /api/telegram-bot", s.authed(s.putTelegramBot))
+	m.HandleFunc("DELETE /api/telegram-bot", s.authed(s.deleteTelegramBot))
 	m.HandleFunc("GET /api/security", s.authed(s.getSecurity))
 	m.HandleFunc("PUT /api/security/allowlist", s.authed(s.putAllowlist))
 	m.HandleFunc("PUT /api/security/cloudflare", s.authed(s.putCloudflare))
