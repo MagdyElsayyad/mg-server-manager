@@ -765,8 +765,10 @@ export function alerts(root, app) {
   let events = [], shown = 50;
   const moreBtn = h("button", { type: "button", hidden: true, onclick: () => { shown += 50; showEvents(); } });
   const formBox = h("div", {});
+  // The bot is the core's: it answers for every server.
+  const bot = current.id === "local" ? telegramBotCard() : null;
   root.append(h("div", { class: "page" }, pageHead("Alerts", null), firingBox,
-    h("div", { class: "grid grid-2" }, h("div", { class: "card" }, formBox), h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Recent events"), eventsSub), h("div", { class: "stack" }, eventsBox, h("div", { class: "row" }, moreBtn))))));
+    h("div", { class: "grid grid-2" }, h("div", { class: "stack" }, h("div", { class: "card" }, formBox), bot?.el), h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Recent events"), eventsSub), h("div", { class: "stack" }, eventsBox, h("div", { class: "row" }, moreBtn))))));
 
   // The newest events first. The core's list has those of its agents too, with the server's name.
   function showEvents() {
@@ -785,6 +787,7 @@ export function alerts(root, app) {
       ? h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Active now")),
         h("div", { class: "stack" }, a.firing.map(f => h("div", { class: "row" }, badge("critical", "Firing"), h("span", {}, f.message), h("span", { class: "muted" }, `since ${ago(f.since)}`)))))
       : h("div", { class: "callout" }, h("p", {}, "Nothing is wrong right now.")));
+    bot?.load();
     events = a.events;
     // An agent from before the history was saved does not send eventsKept.
     eventsSub.textContent = a.eventsKept ? `${current.id === "local" ? "from all servers, " : ""}the last ${a.eventsKept} are kept, also after a restart` : "kept until the agent restarts";
@@ -872,13 +875,66 @@ export function alerts(root, app) {
       const body = {};
       for (const [k, el] of Object.entries(f)) body[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
       await busy(save, async () => {
-        try { const r = await node.put("/alerts/settings", body); toast("Alert settings saved"); f.smtpPass.value = ""; showTokens(r); } catch (ex) { problem(ex); }
+        try { const r = await node.put("/alerts/settings", body); toast("Alert settings saved"); f.smtpPass.value = ""; showTokens(r); bot?.load(); } catch (ex) { problem(ex); }
       });
     });
     formBox.replaceChildren(form);
   }
 
   return poll(load, 20000);
+}
+
+// telegramBotCard switches the bot on with a PIN. The bot says what takes a server's disk
+// and, after the PIN, removes what Docker can rebuild.
+function telegramBotCard() {
+  const pin = h("input", { type: "password", inputmode: "numeric", autocomplete: "new-password", pattern: "[0-9]{6,12}", required: true });
+  const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+  const code = codeField();
+  const err = h("div", { class: "error-text", role: "alert" });
+  const save = h("button", { class: "primary", type: "submit" }, "Switch on");
+  const off = h("button", { type: "button", hidden: true, onclick: e => busy(e.currentTarget, async () => {
+    err.textContent = "";
+    try { await api.del("/api/telegram-bot"); toast("Telegram bot switched off"); await load(); } catch (ex) { err.textContent = ex.message; }
+  }) }, "Switch off");
+  const state = h("div", { role: "status" });
+  const form = h("form", { class: "form", hidden: true },
+    field("Bot PIN", pin, "6 to 12 digits. The bot asks for it before it removes anything. Do not use your password."),
+    field("Your password", pw, "The admin password, asked again because the PIN allows removing data from Telegram"),
+    code.el, err, h("div", { class: "form-actions" }, off, save));
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    err.textContent = "";
+    busy(save, async () => {
+      try {
+        await api.put("/api/telegram-bot", { pin: pin.value, password: pw.value, code: code.value });
+        pin.value = pw.value = "";
+        code.clear();
+        toast("Telegram bot switched on");
+        await load();
+      } catch (ex) {
+        err.textContent = ex.message;
+        if (!code.asked(ex) && ex.status === 403) pw.focus();
+      }
+    });
+  });
+  async function load() {
+    try {
+      const r = await api.get("/api/telegram-bot");
+      form.hidden = !r.ready;
+      off.hidden = !r.on;
+      save.textContent = r.on ? "Change PIN" : "Switch on";
+      state.replaceChildren(!r.ready
+        ? h("p", { class: "muted small" }, "To switch it on, first save a bot token and, as the chat ID, your own chat with the bot: a number without a minus sign. In a group, anyone could press its buttons.")
+        : r.problem ? h("div", { class: "callout warning" }, h("p", {}, `The bot does not hear from Telegram: ${r.problem}`))
+          : h("div", { class: "row" }, badge(r.on ? "good" : "idle", r.on ? "On" : "Off")));
+    } catch (ex) { state.replaceChildren(h("p", { class: "error-text" }, ex.message)); }
+  }
+  load();
+  const el = h("div", { class: "card" },
+    h("div", { class: "card-head" }, h("h2", {}, "Telegram bot")),
+    h("p", { class: "muted small" }, "Send it /storage to see what takes a server's disk. Disk alerts get a button for the same. With the PIN it removes the unused build cache and untagged images, and nothing else."),
+    h("div", { class: "stack" }, state, form));
+  return { el, load };
 }
 
 // ---- Settings -----------------------------------------------------------------------------

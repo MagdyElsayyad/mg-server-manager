@@ -19,6 +19,7 @@ import (
 	"servergate/internal/fleet"
 	"servergate/internal/httpx"
 	"servergate/internal/store"
+	"servergate/internal/tgbot"
 )
 
 type Server struct {
@@ -30,6 +31,7 @@ type Server struct {
 	acme     http.HandlerFunc
 	static   fs.FS
 	uptime   uptimeChecks
+	bot      *tgbot.Bot // nil until StartTelegramBot
 	sessions *auth.Sessions
 	limiter  *auth.Limiter
 	acts     *activity

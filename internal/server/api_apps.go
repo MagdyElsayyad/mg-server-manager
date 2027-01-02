@@ -30,28 +30,29 @@ import (
 // through the pinned link.
 type nodeCaller struct{ s *Server }
 
-func (c nodeCaller) Call(ctx context.Context, server, method, path string, body, out any) error {
+// raw calls a server's node API as the core and returns the answer as it is.
+func (c nodeCaller) raw(ctx context.Context, server, method, path string, body any) (status int, resp []byte, err error) {
 	var b []byte
 	if body != nil {
-		var err error
 		if b, err = json.Marshal(body); err != nil {
-			return err
+			return 0, nil, err
 		}
 	}
-	var status int
-	var resp []byte
 	if server == fleet.LocalID {
 		req := httptest.NewRequestWithContext(ctx, method, path, bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(node.UserHeader, "the core")
 		rec := httptest.NewRecorder()
 		c.s.node.ServeHTTP(rec, req)
-		status, resp = rec.Code, rec.Body.Bytes()
-	} else {
-		var err error
-		if status, resp, err = c.s.fleet.Request(ctx, server, method, path, b); err != nil {
-			return err
-		}
+		return rec.Code, rec.Body.Bytes(), nil
+	}
+	return c.s.fleet.Request(ctx, server, method, path, b)
+}
+
+func (c nodeCaller) Call(ctx context.Context, server, method, path string, body, out any) error {
+	status, resp, err := c.raw(ctx, server, method, path, body)
+	if err != nil {
+		return err
 	}
 	if status >= 300 {
 		var e struct {

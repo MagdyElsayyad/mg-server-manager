@@ -172,7 +172,8 @@ func notifyChats(ctx context.Context, a store.AlertSettings, host, text string, 
 	var wg sync.WaitGroup
 	if hasTelegram(a) {
 		tried = true
-		wg.Go(func() { tg = telegram(ctx, a.TelegramToken, a.TelegramChat, text) })
+		markup := telegramButtons(a.TelegramChat, e)
+		wg.Go(func() { tg = telegram(ctx, a.TelegramToken, a.TelegramChat, text, markup) })
 	}
 	if a.NtfyURL != "" {
 		tried = true
@@ -188,7 +189,7 @@ func notifyChats(ctx context.Context, a store.AlertSettings, host, text string, 
 	return tried, errs
 }
 
-func telegram(ctx context.Context, token, chat, text string) error {
+func telegram(ctx context.Context, token, chat, text string, markup ...any) error {
 	// Settings restored from a file did not pass the form's checks.
 	if err := checkTelegram(token, chat); err != nil {
 		return err
@@ -198,11 +199,15 @@ func telegram(ctx context.Context, token, chat, text string) error {
 		id = n
 	}
 	// No parse_mode: a message holds names and output that would be read as markup.
-	status, body, err := postJSON(ctx, telegramAPI+"/bot"+token+"/sendMessage", "", map[string]any{
+	msg := map[string]any{
 		"chat_id":              id,
 		"text":                 shorten(text, telegramMax, utf16.RuneLen),
 		"link_preview_options": map[string]any{"is_disabled": true},
-	})
+	}
+	if len(markup) > 0 && markup[0] != nil {
+		msg["reply_markup"] = markup[0]
+	}
+	status, body, err := postJSON(ctx, telegramAPI+"/bot"+token+"/sendMessage", "", msg)
 	if err != nil {
 		return errors.New(reason(err, token))
 	}
